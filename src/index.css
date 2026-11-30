@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Wada Sanzo Combination No. 237 */
+  --color-carmine: #8F1212;
+  --color-carmine-deep: #6E0D0D;
+  --color-carmine-tint: #FDF2F2;
+
+  --color-salvia: #7B98CA;
+  --color-salvia-ink: #345287;
+  --color-salvia-tint: #EFF4FB;
+
+  --color-madder: #591D0E;
+  --color-madder-deep: #3F1308;
+  --color-madder-muted: #785B52;
+
+  --color-paper: #F7F6F4;
+  --color-surface: #FFFFFF;
+  --color-hairline: #E5E0DB;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--color-paper);
+    color: var(--color-madder);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

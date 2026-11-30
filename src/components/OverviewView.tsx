@@ -260,7 +260,7 @@ export function OverviewView({
             <button
               type="button"
               onClick={onOpenAddModal}
-              className="min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-madder)] hover:bg-[var(--color-madder-deep)] rounded-lg sm:rounded-md transition-colors"
+              className="min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] rounded-lg sm:rounded-md transition-colors"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
               <span>Log First Entry</span>
@@ -408,7 +408,7 @@ export function OverviewView({
                         }}
                         className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                           active
-                            ? 'bg-[var(--color-madder)] text-white'
+                            ? 'bg-[var(--color-accent)] text-white'
                             : 'text-[var(--color-madder-muted)] hover:text-[var(--color-madder)]'
                         }`}
                       >
@@ -459,7 +459,7 @@ export function OverviewView({
                           y1={y}
                           x2="624"
                           y2={y}
-                          stroke={ratio === 0 ? '#591D0E' : '#E5E0DB'}
+                          stroke={ratio === 0 ? 'var(--theme-ink)' : 'var(--theme-hairline)'}
                           strokeOpacity={ratio === 0 ? 0.3 : 1}
                           strokeWidth="1"
                           strokeDasharray={ratio === 0 ? undefined : '3 3'}
@@ -469,7 +469,7 @@ export function OverviewView({
                           y={y + 4}
                           textAnchor="end"
                           fontSize="10"
-                          fill="#785B52"
+                          fill="var(--theme-ink-muted)"
                           fontFamily="JetBrains Mono, monospace"
                         >
                           {formatCompactINR(val)}
@@ -493,10 +493,10 @@ export function OverviewView({
 
                     return (
                       <>
-                        <polygon points={areaPoints} fill="#7B98CA" fillOpacity="0.14" />
+                        <polygon points={areaPoints} fill="var(--theme-salvia)" fillOpacity="0.16" />
                         <polyline
                           fill="none"
-                          stroke="#591D0E"
+                          stroke="var(--theme-ink)"
                           strokeWidth="2"
                           strokeLinejoin="round"
                           strokeLinecap="round"
@@ -530,8 +530,8 @@ export function OverviewView({
                           y="18"
                           width={slotW}
                           height="190"
-                          fill={isSelected ? '#591D0E' : 'transparent'}
-                          fillOpacity={isSelected ? 0.06 : 0}
+                          fill={isSelected ? 'var(--theme-ink)' : 'transparent'}
+                          fillOpacity={isSelected ? 0.08 : 0}
                         />
                         {incH > 0 && (
                           <rect
@@ -539,7 +539,7 @@ export function OverviewView({
                             y={198 - incH}
                             width={barW}
                             height={incH}
-                            fill="#7B98CA"
+                            fill="var(--theme-salvia)"
                             rx="1.5"
                           />
                         )}
@@ -549,7 +549,7 @@ export function OverviewView({
                             y={198 - expH}
                             width={barW}
                             height={expH}
-                            fill="#8F1212"
+                            fill="var(--theme-carmine)"
                             rx="1.5"
                           />
                         )}
@@ -559,7 +559,7 @@ export function OverviewView({
                             y="218"
                             textAnchor="middle"
                             fontSize="10"
-                            fill={isSelected ? '#591D0E' : '#785B52'}
+                            fill={isSelected ? 'var(--theme-ink)' : 'var(--theme-ink-muted)'}
                             fontWeight={isSelected ? '600' : '400'}
                             fontFamily="JetBrains Mono, monospace"
                           >
@@ -592,7 +592,7 @@ export function OverviewView({
                           y1={y}
                           x2="624"
                           y2={y}
-                          stroke={ratio === 0 ? '#591D0E' : '#E5E0DB'}
+                          stroke={ratio === 0 ? 'var(--theme-ink)' : 'var(--theme-hairline)'}
                           strokeOpacity={ratio === 0 ? 0.3 : 1}
                           strokeWidth="1"
                           strokeDasharray={ratio === 0 ? undefined : '3 3'}
@@ -602,7 +602,7 @@ export function OverviewView({
                           y={y + 4}
                           textAnchor="end"
                           fontSize="10"
-                          fill="#785B52"
+                          fill="var(--theme-ink-muted)"
                           fontFamily="JetBrains Mono, monospace"
                         >
                           {formatCompactINR(val)}
@@ -633,7 +633,7 @@ export function OverviewView({
                           y="18"
                           width={Math.max(4, slotW - 4)}
                           height="185"
-                          fill={isSelected ? '#F7F6F4' : 'transparent'}
+                          fill={isSelected ? 'var(--theme-paper)' : 'transparent'}
                           rx="4"
                         />
                         <rect
@@ -641,7 +641,7 @@ export function OverviewView({
                           y={198 - incH}
                           width={barW}
                           height={incH}
-                          fill="#7B98CA"
+                          fill="var(--theme-salvia)"
                           rx="2"
                         />
                         <rect
@@ -649,7 +649,7 @@ export function OverviewView({
                           y={198 - expH}
                           width={barW}
                           height={expH}
-                          fill="#8F1212"
+                          fill="var(--theme-carmine)"
                           rx="2"
                         />
                         <text
@@ -657,7 +657,7 @@ export function OverviewView({
                           y="218"
                           textAnchor="middle"
                           fontSize="10"
-                          fill={isSelected ? '#591D0E' : '#785B52'}
+                          fill={isSelected ? 'var(--theme-ink)' : 'var(--theme-ink-muted)'}
                           fontWeight={isSelected ? '600' : '400'}
                           fontFamily="Plus Jakarta Sans, sans-serif"
                         >

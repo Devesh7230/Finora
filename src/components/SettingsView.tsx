@@ -6,8 +6,11 @@ import {
   FileSpreadsheet,
   GripVertical,
   HardDrive,
+  Monitor,
+  Moon,
   Pencil,
   Plus,
+  Sun,
   Trash2,
   Upload,
   X,
@@ -19,6 +22,7 @@ import {
   LedgerSettings,
   LoanRecord,
   RecurringCommitment,
+  ThemeMode,
   Transaction,
 } from '../types/finance';
 import { getStorageByteSize, parseBackupFile } from '../utils/storage';
@@ -143,14 +147,14 @@ function DraggableManageList({
                   value={editingValue}
                   onChange={(e) => onEditingValueChange(e.target.value)}
                   maxLength={40}
-                  className="flex-1 min-h-[40px] px-3 py-1.5 text-sm border border-[var(--color-madder)] rounded-md"
+                  className="flex-1 min-h-[40px] px-3 py-1.5 text-sm bg-[var(--color-surface)] text-[var(--color-madder)] border border-[var(--color-madder)] rounded-md focus:outline-none"
                   autoFocus
                 />
                 <button
                   type="button"
                   onClick={() => onConfirmEdit(item)}
                   aria-label={`Save ${itemLabel} name`}
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center text-white bg-[var(--color-madder)] rounded-md"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center text-white bg-[var(--color-accent)] rounded-md"
                 >
                   <Check className="w-4 h-4" />
                 </button>
@@ -375,9 +379,47 @@ export function SettingsView({
           Settings
         </h1>
         <p className="mt-1 text-xs sm:text-sm text-[var(--color-madder-muted)]">
-          Manage your ₹ INR categories, payment accounts, and local browser backup files.
+          Customize theme, ₹ INR categories, payment accounts, and local browser backups.
         </p>
       </div>
+
+      {/* Theme Appearance Selector */}
+      <section className="bg-[var(--color-surface)] border border-[var(--color-hairline)] rounded-xl sm:rounded-lg p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold text-[var(--color-madder)]">Theme</h2>
+          <p className="text-xs text-[var(--color-madder-muted)] mt-0.5">
+            Switch between Light, Dark, or follow your device setting.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-3 gap-1 p-1 bg-[var(--color-paper)] border border-[var(--color-hairline)] rounded-lg sm:w-72">
+          {(
+            [
+              { id: 'light', label: 'Light', icon: Sun },
+              { id: 'dark', label: 'Dark', icon: Moon },
+              { id: 'system', label: 'System', icon: Monitor },
+            ] as const
+          ).map((opt) => {
+            const active = settings.theme === opt.id;
+            const Icon = opt.icon;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onUpdateSettings({ theme: opt.id as ThemeMode })}
+                className={`min-h-[38px] px-2 flex items-center justify-center gap-1.5 text-xs font-medium rounded-md transition-colors ${
+                  active
+                    ? 'bg-[var(--color-accent)] text-white'
+                    : 'text-[var(--color-madder-muted)] hover:text-[var(--color-madder)]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{opt.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Segmented Tabs (Non-scrolling 3-column grid) */}
       <div className="grid grid-cols-3 gap-1 p-1 bg-[var(--color-surface)] border border-[var(--color-hairline)] rounded-xl sm:rounded-lg">
@@ -396,7 +438,7 @@ export function SettingsView({
               onClick={() => setActiveTab(tab.id)}
               className={`min-h-[42px] px-2 sm:px-4 py-2 text-xs sm:text-sm font-medium rounded-lg sm:rounded-md transition-colors text-center truncate ${
                 active
-                  ? 'bg-[var(--color-madder)] text-white'
+                  ? 'bg-[var(--color-accent)] text-white'
                   : 'text-[var(--color-madder-muted)] hover:text-[var(--color-madder)]'
               }`}
             >
@@ -428,7 +470,7 @@ export function SettingsView({
                 }}
                 className={`min-h-[38px] px-4 text-xs font-medium rounded-md transition-colors ${
                   categoryKind === 'expense'
-                    ? 'bg-[var(--color-carmine)] text-white'
+                    ? 'bg-[var(--color-carmine-solid)] text-white'
                     : 'text-[var(--color-madder-muted)]'
                 }`}
               >
@@ -462,7 +504,7 @@ export function SettingsView({
             />
             <button
               type="submit"
-              className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-[var(--color-madder)] hover:bg-[var(--color-madder-deep)] rounded-lg sm:rounded-md transition-colors whitespace-nowrap"
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] rounded-lg sm:rounded-md transition-colors whitespace-nowrap"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
               <span>Add</span>
@@ -510,7 +552,7 @@ export function SettingsView({
             />
             <button
               type="submit"
-              className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-[var(--color-madder)] hover:bg-[var(--color-madder-deep)] rounded-lg sm:rounded-md transition-colors whitespace-nowrap"
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] rounded-lg sm:rounded-md transition-colors whitespace-nowrap"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
               <span>Add</span>
@@ -607,7 +649,7 @@ export function SettingsView({
                 <button
                   type="button"
                   onClick={onExportJson}
-                  className="flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[var(--color-madder)] hover:bg-[var(--color-madder-deep)] rounded-lg sm:rounded-md transition-colors whitespace-nowrap"
+                  className="flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] rounded-lg sm:rounded-md transition-colors whitespace-nowrap"
                 >
                   <Download className="w-4 h-4" aria-hidden="true" />
                   <span>Export Backup (.json)</span>
@@ -654,7 +696,7 @@ export function SettingsView({
                 />
                 <Upload className="w-6 h-6 text-[var(--color-madder)] mx-auto mb-2" aria-hidden="true" />
                 <p className="text-sm font-medium text-[var(--color-madder)]">
-                  Select a Ledger 237 .json backup file
+                  Select a Finora .json backup file
                 </p>
                 <button
                   type="button"
@@ -710,7 +752,7 @@ export function SettingsView({
                     <button
                       type="button"
                       onClick={() => confirmImport('replace')}
-                      className="min-h-[40px] px-4 py-2 text-xs font-medium text-white bg-[var(--color-madder)] rounded-md"
+                      className="min-h-[40px] px-4 py-2 text-xs font-medium text-white bg-[var(--color-accent)] rounded-md"
                     >
                       Replace Existing Data
                     </button>
@@ -747,7 +789,7 @@ export function SettingsView({
                       onClearAllData();
                       setConfirmClear(false);
                     }}
-                    className="min-h-[42px] px-3.5 py-2 text-xs font-medium text-white bg-[var(--color-carmine)] rounded-lg sm:rounded-md"
+                    className="min-h-[42px] px-3.5 py-2 text-xs font-medium text-white bg-[var(--color-carmine-solid)] rounded-lg sm:rounded-md"
                   >
                     Confirm Erase All
                   </button>

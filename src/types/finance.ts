@@ -6,6 +6,8 @@ export type LoanDirection = 'taken' | 'given';
 
 export type CommitmentKind = 'emi' | 'salary' | 'bill';
 
+export type ThemeMode = 'light' | 'dark' | 'system';
+
 export interface Transaction {
   id: string;
   type: TransactionType;
@@ -50,6 +52,7 @@ export interface LedgerSettings {
   incomeCategories: string[];
   expenseCategories: string[];
   accounts: string[];
+  theme: ThemeMode;
   lastBackupAt: string | null;
 }
 
@@ -62,7 +65,7 @@ export interface LedgerState {
 }
 
 export interface LedgerBackup {
-  app: 'Ledger237';
+  app: 'Finora';
   version: number;
   exportedAt: string;
   transactions: Transaction[];

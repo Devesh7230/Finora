@@ -422,14 +422,14 @@ export function InsightsView({
                 placeholder={`Amount (max ₹${remaining})`}
                 value={settleAmount}
                 onChange={(e) => setSettleAmount(e.target.value)}
-                className="flex-1 min-h-[42px] px-3 py-2 text-sm font-mono tabular-nums border border-[var(--color-madder)] rounded-md"
+                className="flex-1 min-h-[42px] px-3 py-2 text-sm font-mono tabular-nums bg-[var(--color-surface)] text-[var(--color-madder)] border border-[var(--color-madder)] rounded-md"
                 autoFocus
               />
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => handleConfirmSettle(loan)}
-                  className="min-h-[42px] px-4 py-2 text-xs font-medium text-white bg-[var(--color-madder)] rounded-md"
+                  className="min-h-[42px] px-4 py-2 text-xs font-medium text-white bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] rounded-md"
                 >
                   Save
                 </button>
@@ -568,7 +568,7 @@ export function InsightsView({
               onClick={() => setActiveTab(tab.id)}
               className={`min-h-[42px] px-2 sm:px-4 py-2 text-xs sm:text-sm font-medium rounded-lg sm:rounded-md transition-colors text-center truncate ${
                 active
-                  ? 'bg-[var(--color-madder)] text-white'
+                  ? 'bg-[var(--color-accent)] text-white'
                   : 'text-[var(--color-madder-muted)] hover:text-[var(--color-madder)]'
               }`}
             >
@@ -688,7 +688,7 @@ export function InsightsView({
             <button
               type="button"
               onClick={() => setShowLoanForm((v) => !v)}
-              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[var(--color-madder)] hover:bg-[var(--color-madder-deep)] rounded-lg sm:rounded-md transition-colors"
+              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] rounded-lg sm:rounded-md transition-colors"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
               <span>{showLoanForm ? 'Close Form' : 'Add Loan Record'}</span>
@@ -710,7 +710,7 @@ export function InsightsView({
                   onClick={() => setLoanDirection('taken')}
                   className={`min-h-[42px] text-sm font-medium rounded-md transition-colors ${
                     loanDirection === 'taken'
-                      ? 'bg-[var(--color-carmine)] text-white'
+                      ? 'bg-[var(--color-carmine-solid)] text-white'
                       : 'text-[var(--color-madder-muted)]'
                   }`}
                 >
@@ -740,7 +740,7 @@ export function InsightsView({
                     placeholder="e.g., Arjun Mehta"
                     value={loanPerson}
                     onChange={(e) => setLoanPerson(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 text-sm border border-[var(--color-hairline)] rounded-md"
+                    className="w-full min-h-[44px] px-3 py-2 text-sm bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                   />
                 </div>
                 <div>
@@ -755,7 +755,7 @@ export function InsightsView({
                     placeholder="15000"
                     value={loanTotal}
                     onChange={(e) => setLoanTotal(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums border border-[var(--color-hairline)] rounded-md"
+                    className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                   />
                 </div>
                 <div>
@@ -768,7 +768,7 @@ export function InsightsView({
                     step="1"
                     value={loanSettled}
                     onChange={(e) => setLoanSettled(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums border border-[var(--color-hairline)] rounded-md"
+                    className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                   />
                 </div>
                 <div>
@@ -780,7 +780,7 @@ export function InsightsView({
                     required
                     value={loanDate}
                     onChange={(e) => setLoanDate(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums border border-[var(--color-hairline)] rounded-md"
+                    className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                   />
                 </div>
               </div>
@@ -794,7 +794,7 @@ export function InsightsView({
                   placeholder="Agreement or reminder note"
                   value={loanNotes}
                   onChange={(e) => setLoanNotes(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 text-sm border border-[var(--color-hairline)] rounded-md"
+                  className="w-full min-h-[44px] px-3 py-2 text-sm bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                 />
               </div>
 
@@ -808,7 +808,7 @@ export function InsightsView({
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[42px] px-5 py-2 text-sm font-medium text-white bg-[var(--color-madder)] rounded-md"
+                  className="min-h-[42px] px-5 py-2 text-sm font-medium text-white bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] rounded-md"
                 >
                   Save Loan
                 </button>
@@ -868,7 +868,7 @@ export function InsightsView({
             <button
               type="button"
               onClick={() => setShowCommForm((v) => !v)}
-              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[var(--color-madder)] hover:bg-[var(--color-madder-deep)] rounded-lg sm:rounded-md transition-colors"
+              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] rounded-lg sm:rounded-md transition-colors"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
               <span>{showCommForm ? 'Close Form' : 'Add EMI / Salary / Bill'}</span>
@@ -911,7 +911,7 @@ export function InsightsView({
                     }}
                     className={`min-h-[42px] px-2 text-xs sm:text-sm font-medium rounded-md transition-colors ${
                       commKind === opt.id
-                        ? 'bg-[var(--color-madder)] text-white'
+                        ? 'bg-[var(--color-accent)] text-white'
                         : 'text-[var(--color-madder-muted)]'
                     }`}
                   >
@@ -937,7 +937,7 @@ export function InsightsView({
                     }
                     value={commTitle}
                     onChange={(e) => setCommTitle(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 text-sm border border-[var(--color-hairline)] rounded-md"
+                    className="w-full min-h-[44px] px-3 py-2 text-sm bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                   />
                 </div>
                 <div>
@@ -952,7 +952,7 @@ export function InsightsView({
                     placeholder="6450"
                     value={commAmount}
                     onChange={(e) => setCommAmount(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums border border-[var(--color-hairline)] rounded-md"
+                    className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                   />
                 </div>
                 <div>
@@ -966,7 +966,7 @@ export function InsightsView({
                     required
                     value={commDay}
                     onChange={(e) => setCommDay(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums border border-[var(--color-hairline)] rounded-md"
+                    className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                   />
                 </div>
                 <div>
@@ -976,7 +976,7 @@ export function InsightsView({
                   <select
                     value={commAccount}
                     onChange={(e) => setCommAccount(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 text-sm border border-[var(--color-hairline)] rounded-md bg-[var(--color-surface)]"
+                    className="w-full min-h-[44px] px-3 py-2 text-sm bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                   >
                     {settings.accounts.map((acc) => (
                       <option key={acc} value={acc}>
@@ -999,7 +999,7 @@ export function InsightsView({
                       required
                       value={commTotalInst}
                       onChange={(e) => setCommTotalInst(e.target.value)}
-                      className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums border border-[var(--color-hairline)] rounded-md"
+                      className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                     />
                   </div>
                   <div>
@@ -1012,7 +1012,7 @@ export function InsightsView({
                       required
                       value={commPaidInst}
                       onChange={(e) => setCommPaidInst(e.target.value)}
-                      className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums border border-[var(--color-hairline)] rounded-md"
+                      className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                     />
                   </div>
                 </div>
@@ -1027,7 +1027,7 @@ export function InsightsView({
                   placeholder="Bank name, auto-debit info, or reminder"
                   value={commNotes}
                   onChange={(e) => setCommNotes(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 text-sm border border-[var(--color-hairline)] rounded-md"
+                  className="w-full min-h-[44px] px-3 py-2 text-sm bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                 />
               </div>
 
@@ -1041,7 +1041,7 @@ export function InsightsView({
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[42px] px-5 py-2 text-sm font-medium text-white bg-[var(--color-madder)] rounded-md"
+                  className="min-h-[42px] px-5 py-2 text-sm font-medium text-white bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] rounded-md"
                 >
                   Save Entry
                 </button>

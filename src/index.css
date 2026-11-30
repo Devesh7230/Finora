@@ -1,33 +1,87 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Fraunces", Georgia, serif;
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  /* Wada Sanzo Combination No. 237 */
-  --color-carmine: #8F1212;
-  --color-carmine-deep: #6E0D0D;
-  --color-carmine-tint: #FDF2F2;
+  /* Semantic theme tokens mapped to CSS custom properties */
+  --color-paper: var(--theme-paper);
+  --color-surface: var(--theme-surface);
+  --color-hairline: var(--theme-hairline);
 
-  --color-salvia: #7B98CA;
-  --color-salvia-ink: #345287;
-  --color-salvia-tint: #EFF4FB;
+  --color-ink: var(--theme-ink);
+  --color-ink-muted: var(--theme-ink-muted);
 
-  --color-madder: #591D0E;
+  --color-accent: var(--theme-accent);
+  --color-accent-hover: var(--theme-accent-hover);
+
+  --color-carmine: var(--theme-carmine);
+  --color-carmine-solid: var(--theme-carmine-solid);
+  --color-carmine-deep: var(--theme-carmine-deep);
+  --color-carmine-tint: var(--theme-carmine-tint);
+
+  --color-salvia: var(--theme-salvia);
+  --color-salvia-ink: var(--theme-salvia-ink);
+  --color-salvia-tint: var(--theme-salvia-tint);
+
+  --color-madder: var(--theme-ink);
   --color-madder-deep: #3F1308;
-  --color-madder-muted: #785B52;
+  --color-madder-muted: var(--theme-ink-muted);
+}
 
-  --color-paper: #F7F6F4;
-  --color-surface: #FFFFFF;
-  --color-hairline: #E5E0DB;
+:root {
+  color-scheme: light;
+
+  --theme-paper: #F7F6F4;
+  --theme-surface: #FFFFFF;
+  --theme-hairline: #E5E0DB;
+
+  --theme-ink: #591D0E;
+  --theme-ink-muted: #785B52;
+
+  --theme-accent: #591D0E;
+  --theme-accent-hover: #3F1308;
+
+  --theme-carmine: #8F1212;
+  --theme-carmine-solid: #8F1212;
+  --theme-carmine-deep: #6E0D0D;
+  --theme-carmine-tint: #FDF2F2;
+
+  --theme-salvia: #7B98CA;
+  --theme-salvia-ink: #345287;
+  --theme-salvia-tint: #EFF4FB;
+}
+
+.dark {
+  color-scheme: dark;
+
+  --theme-paper: #16100E;
+  --theme-surface: #221916;
+  --theme-hairline: #3C2D28;
+
+  --theme-ink: #F2EAE6;
+  --theme-ink-muted: #B9A39B;
+
+  --theme-accent: #8F1212;
+  --theme-accent-hover: #720E0E;
+
+  --theme-carmine: #EC8282;
+  --theme-carmine-solid: #8F1212;
+  --theme-carmine-deep: #6E0D0D;
+  --theme-carmine-tint: #341818;
+
+  --theme-salvia: #7B98CA;
+  --theme-salvia-ink: #9AB6E8;
+  --theme-salvia-tint: #1B2536;
 }
 
 @layer base {
   html,
   body {
-    background-color: var(--color-paper);
-    color: var(--color-madder);
+    background-color: var(--theme-paper);
+    color: var(--theme-ink);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;

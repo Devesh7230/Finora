@@ -1,5 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#8F1212"/>
-  <path d="M78 208c77-8 132-34 190-77 43-32 92-43 166-42l-17 70c-54 1-88 12-127 41-61 45-119 69-223 79z" fill="#F7F6F4"/>
-  <path d="M78 292c75-8 132-30 193-73 45-31 93-42 161-42l-17 69c-50 2-86 14-125 42-60 43-120 67-222 76z" fill="#A9C3F0"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="finoraBg" x1="64" y1="40" x2="448" y2="472" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8F1212" />
+      <stop offset="100%" stop-color="#591D0E" />
+    </linearGradient>
+    <linearGradient id="finoraTop" x1="120" y1="120" x2="390" y2="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#DDE7F7" />
+    </linearGradient>
+    <linearGradient id="finoraBottom" x1="110" y1="240" x2="365" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A6C0EB" />
+      <stop offset="100%" stop-color="#7B98CA" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#finoraBg)" />
+  <path
+    d="M126 244C138 176 184 148 258 140C312 134 358 128 386 112C382 162 356 196 300 206C236 218 176 218 126 244Z"
+    fill="url(#finoraTop)"
+  />
+  <path
+    d="M118 396C118 326 144 268 206 248C262 230 322 228 362 210C356 268 322 300 264 312C212 322 184 344 166 372C152 390 134 396 118 396Z"
+    fill="url(#finoraBottom)"
+  />
 </svg>

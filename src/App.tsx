@@ -71,6 +71,21 @@ export default function App() {
   }, [ledger]);
 
   useEffect(() => {
+    const root = document.documentElement;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+
+    const applyTheme = () => {
+      const theme = ledger.settings.theme;
+      const isDark = theme === 'dark' || (theme === 'system' && media.matches);
+      root.classList.toggle('dark', isDark);
+    };
+
+    applyTheme();
+    media.addEventListener('change', applyTheme);
+    return () => media.removeEventListener('change', applyTheme);
+  }, [ledger.settings.theme]);
+
+  useEffect(() => {
     try {
       window.localStorage.setItem(REMINDER_ACK_KEY, JSON.stringify(unpaidAckMap));
     } catch {
@@ -380,7 +395,7 @@ export default function App() {
     setLedger(updatedLedger);
 
     const backup = buildJsonBackup(updatedLedger);
-    const filename = `ledger237-backup-${dateStamp}.json`;
+    const filename = `finora-backup-${dateStamp}.json`;
     triggerFileDownload(JSON.stringify(backup, null, 2), filename, 'application/json');
     showToast(`Exported ${filename}`);
   };
@@ -391,7 +406,7 @@ export default function App() {
       now.getDate()
     ).padStart(2, '0')}`;
     const csv = buildCsvExport(ledger.transactions);
-    const filename = `ledger237-transactions-${dateStamp}.csv`;
+    const filename = `finora-transactions-${dateStamp}.csv`;
     triggerFileDownload(csv, filename, 'text/csv;charset=utf-8;');
     showToast(`Exported ${filename}`);
   };
@@ -411,6 +426,7 @@ export default function App() {
           expenseCategories:
             preview.settings?.expenseCategories ?? prev.settings.expenseCategories,
           accounts: preview.settings?.accounts ?? prev.settings.accounts,
+          theme: preview.settings?.theme ?? prev.settings.theme,
         },
       }));
       showToast(`Restored ${preview.transactions.length} transactions from backup`);
@@ -512,7 +528,7 @@ export default function App() {
               <span className="w-2.5 h-2.5 bg-[var(--color-salvia)]" />
               <span className="w-2.5 h-2.5 bg-[var(--color-madder)]" />
             </span>
-            <span>Ledger 237 · Indian Rupee (₹) personal ledger stored locally in browser</span>
+            <span>Finora · Indian Rupee (₹) personal ledger stored locally in browser</span>
           </div>
 
           <div className="flex items-center gap-4">
@@ -559,7 +575,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-20 md:bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-50 sm:max-w-sm bg-[var(--color-madder)] text-white px-4 py-3 rounded-lg sm:rounded-md shadow-lg flex items-center gap-3 text-sm"
+          className="fixed bottom-20 md:bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-50 sm:max-w-sm bg-[var(--color-accent)] text-white px-4 py-3 rounded-lg sm:rounded-md shadow-lg flex items-center gap-3 text-sm"
         >
           {toast.tone === 'success' && (
             <Check className="w-4 h-4 text-[var(--color-salvia)] shrink-0" aria-hidden="true" />

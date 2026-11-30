@@ -71,7 +71,7 @@ export function DueReminderModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-[var(--color-madder)]/45 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/55 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="due-reminder-title"
@@ -120,7 +120,7 @@ export function DueReminderModal({
             <button
               type="button"
               onClick={() => onPaid(current)}
-              className="min-h-[46px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-medium text-white bg-[var(--color-madder)] hover:bg-[var(--color-madder-deep)] rounded-lg sm:rounded-md transition-colors"
+              className="min-h-[46px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-medium text-white bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] rounded-lg sm:rounded-md transition-colors"
             >
               <Check className="w-4 h-4" aria-hidden="true" />
               <span>{isReceivable ? 'Received' : 'Paid'}</span>

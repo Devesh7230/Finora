@@ -23,9 +23,9 @@ export function Header({ activeView, onNavigate, onOpenAddModal }: HeaderProps) 
           <button
             type="button"
             onClick={() => onNavigate('overview')}
-            className="font-display text-lg sm:text-xl font-semibold tracking-tight text-[var(--color-madder)] whitespace-nowrap shrink-0 min-h-[44px] flex items-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--color-madder)]"
+            className="font-display text-lg sm:text-xl font-semibold tracking-tight text-[var(--color-ink)] whitespace-nowrap shrink-0 min-h-[44px] flex items-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--color-ink)]"
           >
-            Ledger 237
+            Finora
           </button>
 
           {/* Zone 2: Desktop single-line text navigation links */}
@@ -37,17 +37,17 @@ export function Header({ activeView, onNavigate, onOpenAddModal }: HeaderProps) 
                   key={item.id}
                   type="button"
                   onClick={() => onNavigate(item.id)}
-                  className={`relative py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--color-madder)] ${
+                  className={`relative py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--color-ink)] ${
                     isActive
-                      ? 'text-[var(--color-madder)]'
-                      : 'text-[var(--color-madder-muted)] hover:text-[var(--color-madder)]'
+                      ? 'text-[var(--color-ink)]'
+                      : 'text-[var(--color-ink-muted)] hover:text-[var(--color-ink)]'
                   }`}
                 >
                   {item.label}
                   {isActive && (
                     <span
                       aria-hidden="true"
-                      className="absolute inset-x-0 -bottom-[1px] h-[2px] bg-[var(--color-madder)]"
+                      className="absolute inset-x-0 -bottom-[1px] h-[2px] bg-[var(--color-accent)]"
                     />
                   )}
                 </button>
@@ -60,7 +60,7 @@ export function Header({ activeView, onNavigate, onOpenAddModal }: HeaderProps) 
             <button
               type="button"
               onClick={onOpenAddModal}
-              className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 min-h-[44px] sm:min-h-0 sm:py-2 text-sm font-medium text-white bg-[var(--color-madder)] hover:bg-[var(--color-madder-deep)] rounded-lg sm:rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-madder)]"
+              className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 min-h-[44px] sm:min-h-0 sm:py-2 text-sm font-medium text-white bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] rounded-lg sm:rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
               <span className="sm:hidden">Add</span>
@@ -93,7 +93,7 @@ export function Header({ activeView, onNavigate, onOpenAddModal }: HeaderProps) 
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="absolute top-0 inset-x-5 h-[2px] bg-[var(--color-madder)]"
+                    className="absolute top-0 inset-x-5 h-[2px] bg-[var(--color-accent)]"
                   />
                 )}
                 <Icon className="w-5 h-5" strokeWidth={isActive ? 2.25 : 1.75} aria-hidden="true" />

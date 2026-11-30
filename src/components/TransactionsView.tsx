@@ -140,7 +140,7 @@ export function TransactionsView({
               aria-expanded={showSearch}
               className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border transition-colors ${
                 showSearch || hasActiveSearch
-                  ? 'bg-[var(--color-madder)] text-white border-[var(--color-madder)]'
+                  ? 'bg-[var(--color-accent)] text-white border-[var(--color-accent)]'
                   : 'bg-[var(--color-surface)] text-[var(--color-madder)] border-[var(--color-hairline)]'
               }`}
             >
@@ -153,7 +153,7 @@ export function TransactionsView({
               aria-expanded={showFilter}
               className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border transition-colors ${
                 showFilter || hasActiveFilter
-                  ? 'bg-[var(--color-madder)] text-white border-[var(--color-madder)]'
+                  ? 'bg-[var(--color-accent)] text-white border-[var(--color-accent)]'
                   : 'bg-[var(--color-surface)] text-[var(--color-madder)] border-[var(--color-hairline)]'
               }`}
             >
@@ -171,7 +171,7 @@ export function TransactionsView({
             aria-expanded={showSearch}
             className={`min-h-[42px] min-w-[42px] flex items-center justify-center rounded-md border transition-colors ${
               showSearch || hasActiveSearch
-                ? 'bg-[var(--color-madder)] text-white border-[var(--color-madder)]'
+                ? 'bg-[var(--color-accent)] text-white border-[var(--color-accent)]'
                 : 'bg-[var(--color-surface)] text-[var(--color-madder)] border-[var(--color-hairline)] hover:border-[var(--color-madder)]'
             }`}
           >
@@ -185,7 +185,7 @@ export function TransactionsView({
             aria-expanded={showFilter}
             className={`min-h-[42px] min-w-[42px] flex items-center justify-center rounded-md border transition-colors ${
               showFilter || hasActiveFilter
-                ? 'bg-[var(--color-madder)] text-white border-[var(--color-madder)]'
+                ? 'bg-[var(--color-accent)] text-white border-[var(--color-accent)]'
                 : 'bg-[var(--color-surface)] text-[var(--color-madder)] border-[var(--color-hairline)] hover:border-[var(--color-madder)]'
             }`}
           >
@@ -195,7 +195,7 @@ export function TransactionsView({
           <button
             type="button"
             onClick={onOpenAddModal}
-            className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[var(--color-madder)] hover:bg-[var(--color-madder-deep)] rounded-md transition-colors whitespace-nowrap"
+            className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] rounded-md transition-colors whitespace-nowrap"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             <span>New Entry</span>
@@ -324,7 +324,7 @@ export function TransactionsView({
                   onClick={() => setTypeFilter(opt)}
                   className={`min-h-[38px] px-1 text-xs font-medium rounded-md transition-colors capitalize ${
                     active
-                      ? 'bg-[var(--color-madder)] text-white'
+                      ? 'bg-[var(--color-accent)] text-white'
                       : 'text-[var(--color-madder-muted)] hover:text-[var(--color-madder)]'
                   }`}
                 >
@@ -386,7 +386,7 @@ export function TransactionsView({
               <button
                 type="button"
                 onClick={onOpenAddModal}
-                className="min-h-[44px] px-5 py-2 text-sm font-medium text-white bg-[var(--color-madder)] hover:bg-[var(--color-madder-deep)] rounded-lg"
+                className="min-h-[44px] px-5 py-2 text-sm font-medium text-white bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] rounded-lg"
               >
                 Add Entry
               </button>
@@ -479,7 +479,7 @@ export function TransactionsView({
                                 onDeleteTransaction(tx.id);
                                 setConfirmDeleteId(null);
                               }}
-                              className="min-h-[36px] px-2.5 text-xs font-medium text-white bg-[var(--color-carmine)] rounded-md"
+                              className="min-h-[36px] px-2.5 text-xs font-medium text-white bg-[var(--color-carmine-solid)] rounded-md"
                             >
                               Delete
                             </button>

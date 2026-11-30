@@ -2,5 +2,7 @@
   "name": "Ledger 237",
   "description": "Personal money management ledger stored locally in your browser with portable JSON export and import.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

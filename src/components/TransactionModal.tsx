@@ -152,7 +152,7 @@ export function TransactionModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-[var(--color-madder)]/40 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/55 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="tx-modal-title"
@@ -192,7 +192,7 @@ export function TransactionModal({
                 onClick={() => handleTypeChange('expense')}
                 className={`min-h-[42px] px-2 text-sm font-medium rounded-md transition-colors duration-150 ${
                   type === 'expense'
-                    ? 'bg-[var(--color-carmine)] text-white'
+                    ? 'bg-[var(--color-carmine-solid)] text-white'
                     : 'text-[var(--color-madder-muted)] hover:text-[var(--color-madder)]'
                 }`}
               >
@@ -214,7 +214,7 @@ export function TransactionModal({
                 onClick={() => handleTypeChange('transfer')}
                 className={`min-h-[42px] px-2 text-sm font-medium rounded-md transition-colors duration-150 ${
                   type === 'transfer'
-                    ? 'bg-[var(--color-madder)] text-white'
+                    ? 'bg-[var(--color-accent)] text-white'
                     : 'text-[var(--color-madder-muted)] hover:text-[var(--color-madder)]'
                 }`}
               >
@@ -425,7 +425,7 @@ export function TransactionModal({
             </button>
             <button
               type="submit"
-              className="min-h-[46px] px-5 py-2 text-sm font-medium text-white bg-[var(--color-madder)] hover:bg-[var(--color-madder-deep)] rounded-md transition-colors"
+              className="min-h-[46px] px-5 py-2 text-sm font-medium text-white bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] rounded-md transition-colors"
             >
               {editingTransaction ? 'Save Changes' : 'Save Transaction'}
             </button>

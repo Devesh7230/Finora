@@ -8,6 +8,7 @@ import {
   LedgerState,
   LoanRecord,
   RecurringCommitment,
+  ThemeMode,
   Transaction,
   TransactionType,
 } from '../types/finance';
@@ -20,6 +21,7 @@ export const DEFAULT_SETTINGS: LedgerSettings = {
   incomeCategories: [...DEFAULT_INCOME_CATEGORIES],
   expenseCategories: [...DEFAULT_EXPENSE_CATEGORIES],
   accounts: [...DEFAULT_ACCOUNTS],
+  theme: 'light',
   lastBackupAt: null,
 };
 
@@ -33,9 +35,14 @@ export function createInitialState(): LedgerState {
       incomeCategories: [...DEFAULT_INCOME_CATEGORIES],
       expenseCategories: [...DEFAULT_EXPENSE_CATEGORIES],
       accounts: [...DEFAULT_ACCOUNTS],
+      theme: 'light',
       lastBackupAt: null,
     },
   };
+}
+
+function sanitizeTheme(val: unknown): ThemeMode {
+  return val === 'light' || val === 'dark' || val === 'system' ? val : 'light';
 }
 
 function sanitizeStringArray(arr: unknown, fallback: string[]): string[] {
@@ -84,6 +91,7 @@ export function loadLedgerState(): LedgerState {
             DEFAULT_EXPENSE_CATEGORIES
           ),
           accounts: sanitizeStringArray(parsed.settings?.accounts, DEFAULT_ACCOUNTS),
+          theme: sanitizeTheme(parsed.settings?.theme),
           lastBackupAt:
             typeof parsed.settings?.lastBackupAt === 'string'
               ? parsed.settings.lastBackupAt
@@ -118,6 +126,7 @@ export function loadLedgerState(): LedgerState {
             DEFAULT_EXPENSE_CATEGORIES
           ),
           accounts: sanitizeStringArray(parsed.settings?.accounts, DEFAULT_ACCOUNTS),
+          theme: sanitizeTheme(parsed.settings?.theme),
           lastBackupAt:
             typeof parsed.settings?.lastBackupAt === 'string'
               ? parsed.settings.lastBackupAt
@@ -218,7 +227,7 @@ function isValidCommitment(item: unknown): item is RecurringCommitment {
 
 export function buildJsonBackup(state: LedgerState): LedgerBackup {
   return {
-    app: 'Ledger237',
+    app: 'Finora',
     version: CURRENT_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
     transactions: state.transactions,
@@ -291,7 +300,7 @@ export function parseBackupFile(
   } catch {
     return {
       ok: false,
-      error: 'The selected file is not valid JSON. Please choose a Ledger 237 .json backup file.',
+      error: 'The selected file is not valid JSON. Please choose a Finora .json backup file.',
     };
   }
 
@@ -305,7 +314,7 @@ export function parseBackupFile(
   if (!rawTxList) {
     return {
       ok: false,
-      error: 'No transactions array found in this file. Make sure it is a valid Ledger 237 backup.',
+      error: 'No transactions array found in this file. Make sure it is a valid Finora backup.',
     };
   }
 
@@ -392,6 +401,7 @@ export function parseBackupFile(
       accounts: Array.isArray(s.accounts)
         ? sanitizeStringArray(s.accounts, DEFAULT_ACCOUNTS)
         : undefined,
+      theme: s.theme ? sanitizeTheme(s.theme) : undefined,
     };
   }
 

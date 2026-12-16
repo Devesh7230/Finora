@@ -1,10 +1,10 @@
 export type TransactionType = 'income' | 'expense' | 'transfer';
 
-export type ActiveView = 'overview' | 'transactions' | 'insights' | 'settings';
+export type ActiveView = 'notifications' | 'overview' | 'transactions' | 'insights' | 'settings';
 
 export type LoanDirection = 'taken' | 'given';
 
-export type CommitmentKind = 'emi' | 'salary' | 'bill';
+export type CommitmentKind = 'emi' | 'salary' | 'bill' | 'subscription';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
@@ -15,8 +15,16 @@ export interface Transaction {
   title: string;
   category: string;
   account: string; // Source account (or From Account for transfers)
+  tags?: string[];
+  paymentMethod?: string;
+  favourite?: boolean;
+  loanId?: string;
+  commitmentId?: string;
+  dueMonth?: string; // Scheduled period, independent of the payment date
   toAccount?: string; // Destination account for transfers
   date: string; // YYYY-MM-DD
+  time?: string; // Local HH:mm, absent for date-only entries
+  utcOffsetMinutes?: number; // Minutes east of UTC at the transaction time
   notes?: string;
   createdAt: string;
   updatedAt: string;
@@ -39,6 +47,9 @@ export interface RecurringCommitment {
   title: string;
   amount: number;
   dayOfMonth: number; // 1-31
+  firstDueMonth?: string; // Monthly schedules with no fixed term
+  openingPaid?: number; // Installments already paid before ledger tracking
+  startMonth?: string; // First EMI due period, absent on older schedules
   totalInstallments?: number;
   paidInstallments?: number;
   account: string;
@@ -48,10 +59,18 @@ export interface RecurringCommitment {
   createdAt: string;
 }
 
+export interface Plan {
+  budgets: { month:string; category:string; limit:number }[];
+  goals: { name:string; target:number; saved:number }[];
+  cards: { account:string; limit:number; dueDay:number }[];
+}
+
 export interface LedgerSettings {
+  plan?: Plan;
   incomeCategories: string[];
   expenseCategories: string[];
   accounts: string[];
+  openingBalances: Record<string, number>;
   theme: ThemeMode;
   lastBackupAt: string | null;
 }
@@ -76,6 +95,8 @@ export interface LedgerBackup {
 
 export interface ImportPreview {
   fileName: string;
+  includesLoans: boolean;
+  includesCommitments: boolean;
   exportedAt: string | null;
   transactions: Transaction[];
   loans: LoanRecord[];
@@ -123,8 +144,14 @@ export const DEFAULT_ACCOUNTS = [
   'Savings',
 ];
 
+export let amountsHidden = false;
+export function setAmountsHidden(hidden:boolean) {
+  amountsHidden=hidden;
+}
+
 export function formatINR(amount: number, showSign?: TransactionType): string {
-  const abs = Math.abs(amount);
+  if (amountsHidden) return '₹••••';
+  const abs = Math.abs(amount) / 100;
   const hasDecimals = Math.round(abs * 100) % 100 !== 0;
   const formatted = new Intl.NumberFormat('en-IN', {
     style: 'currency',
@@ -140,7 +167,8 @@ export function formatINR(amount: number, showSign?: TransactionType): string {
 }
 
 export function formatCompactINR(amount: number): string {
-  const abs = Math.abs(amount);
+  if (amountsHidden) return '₹••••';
+  const abs = Math.abs(amount) / 100;
   const sign = amount < 0 ? '-' : '';
   if (abs >= 10000000) return `${sign}₹${(abs / 10000000).toFixed(1)}Cr`;
   if (abs >= 100000) return `${sign}₹${(abs / 100000).toFixed(1)}L`;
@@ -184,4 +212,9 @@ export function getTodayIso(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function effectiveDueDay(day: number, month: string): number {
+  const [year, number] = month.split('-').map(Number);
+  return Math.min(day, new Date(year, number, 0).getDate());
 }

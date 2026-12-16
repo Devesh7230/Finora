@@ -1,437 +1,219 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowRight, X } from 'lucide-react';
-import {
-  getTodayIso,
-  LedgerSettings,
-  Transaction,
-  TransactionType,
-} from '../types/finance';
+import {visibleTimer} from '../utils/visibleTimer';
+import {merchants} from '../utils/quickEntry';
+import {CalculatorPanel,VoiceEntry} from './EntryTools';
+import {localStamp,offsetLabel,resolveStamp} from '../utils/transactionTime';
+import {useEffect, useMemo, useRef, useState, type FormEvent} from 'react';
+import {Calculator, Delete, Star, X} from 'lucide-react';
+import {type LedgerSettings, type Transaction, type TransactionType} from '../types/finance';
+import {keypad, parseTags, popularCategories, type Draft, type Entry} from '../utils/entries';
+import {paise} from '../utils/ledger';
 
-interface TransactionModalProps {
-  isOpen: boolean;
+interface Props {
   editingTransaction: Transaction | null;
+  draft: Draft;
+  transactions: Transaction[];
   settings: LedgerSettings;
   onClose: () => void;
-  onSave: (payload: {
-    id?: string;
-    type: TransactionType;
-    amount: number;
-    title: string;
-    category: string;
-    account: string;
-    toAccount?: string;
-    date: string;
-    notes?: string;
-  }) => void;
+  onSave: (entry: Entry) => void;
 }
 
-export function TransactionModal({
-  isOpen,
-  editingTransaction,
-  settings,
-  onClose,
-  onSave,
-}: TransactionModalProps) {
-  const [type, setType] = useState<TransactionType>('expense');
-  const [amount, setAmount] = useState('');
-  const [title, setTitle] = useState('');
-  const [category, setCategory] = useState(settings.expenseCategories[0] ?? 'Other Expense');
-  const [account, setAccount] = useState(settings.accounts[0] ?? 'Bank Account');
-  const [toAccount, setToAccount] = useState(settings.accounts[1] ?? settings.accounts[0] ?? 'Savings');
-  const [date, setDate] = useState(getTodayIso());
-  const [notes, setNotes] = useState('');
-  const [error, setError] = useState<string | null>(null);
+const field = 'mt-1 block w-full min-w-0 rounded-lg border border-hairline bg-surface px-3 h-11 text-base text-ink focus:border-accent';
+const label = 'block min-w-0 text-xs font-medium text-ink-muted';
+const methods = ['Cash','UPI','Debit card','Credit card','Bank transfer','Cheque','Wallet','Other'];
+function choices(items:string[], selected:string) {
+  return [...new Set([...items, selected].filter(Boolean))].map(item=><option key={item}>{item}</option>);
+}
 
-  useEffect(() => {
-    if (!isOpen) return;
-    setError(null);
-    const defaultFrom = settings.accounts[0] ?? 'Bank Account';
-    const defaultTo =
-      settings.accounts.find((a) => a !== defaultFrom) ?? defaultFrom;
+export function TransactionModal({editingTransaction: edit, draft, transactions, settings, onClose, onSave}:Props) {
+  const seed = edit ?? draft.copy;
+  const [type,setType] = useState<TransactionType>(seed?.type ?? draft.type ?? 'expense');
+  const options = type === 'income' ? settings.incomeCategories : settings.expenseCategories;
+  const popular = useMemo(()=>popularCategories(transactions,options,type),[transactions,options,type]);
+  const [amount,setAmount] = useState(seed ? String(seed.amount/100) : '');
+  const [title,setTitle] = useState(seed?.title ?? '');
+  const [category,setCategory] = useState(seed?.category ?? popular[0]);
+  const [account,setAccount] = useState(seed?.account ?? settings.accounts[0]);
+  const [toAccount,setToAccount] = useState(seed?.toAccount ?? settings.accounts.find(a=>a!==account) ?? '');
+  const [clock,setClock] = useState(()=>localStamp());
+  const [chosenDate,setDate] = useState(edit?.date ?? draft.date);
+  const [chosenTime,setTime] = useState(edit ? edit.time ?? '' : undefined);
+  const date = chosenDate ?? clock.date;
+  const time = chosenTime ?? clock.time;
+  const unchanged = edit && edit.date===date && edit.time===time;
+  const offset = unchanged ? edit.utcOffsetMinutes : -new Date(date+'T'+time+':00').getTimezoneOffset();
 
-    if (editingTransaction) {
-      setType(editingTransaction.type);
-      setAmount(String(editingTransaction.amount));
-      setTitle(editingTransaction.title);
-      setCategory(editingTransaction.category);
-      setAccount(editingTransaction.account || defaultFrom);
-      setToAccount(editingTransaction.toAccount || defaultTo);
-      setDate(editingTransaction.date);
-      setNotes(editingTransaction.notes || '');
-    } else {
-      setType('expense');
-      setAmount('');
-      setTitle('');
-      setCategory(settings.expenseCategories[0] ?? 'Other Expense');
-      setAccount(defaultFrom);
-      setToAccount(defaultTo);
-      setDate(getTodayIso());
-      setNotes('');
-    }
-  }, [isOpen, editingTransaction, settings]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+  useEffect(()=>{
+    if (chosenDate!==undefined && chosenTime!==undefined) return;
+    const refresh=()=>{
+      const next=localStamp();
+      setClock(prev=>prev.date===next.date && prev.time===next.time && prev.utcOffsetMinutes===next.utcOffsetMinutes ? prev : next);
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+    return visibleTimer(refresh,1000);
+  },[chosenDate,chosenTime]);
+  const [notes,setNotes] = useState(seed?.notes ?? '');
+  const [tags,setTags] = useState(seed?.tags?.join(', ') ?? '');
+  const [method,setMethod] = useState(seed?.paymentMethod ?? '');
+  const [favourite,setFavourite] = useState(edit?.favourite ?? false);
+  const [tool,setTool]=useState('');
+  const recent=useMemo(()=>merchants(transactions,type,options),[transactions,type,options]);
+  const matches=recent.filter(m=>m.title.toLowerCase().includes(title.trim().toLowerCase())).slice(0,4);
+  const [pad,setPad] = useState(false);
+  const [error,setError] = useState('');
+  const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
 
-  if (!isOpen) return null;
+  useEffect(()=>{
+    const node = dialog.current!;
+    node.showModal();
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    if (!window.matchMedia('(pointer: coarse)').matches) input.current?.focus();
+    return ()=>{ node.close(); document.body.style.overflow = previous; };
+  },[]);
 
-  const availableCategories =
-    type === 'income' ? settings.incomeCategories : settings.expenseCategories;
+  function switchType(next:TransactionType) {
+    if (next === type) return;
+    setType(next);
+    setTool("");
+    setError('');
+    const list = next === 'income' ? settings.incomeCategories : settings.expenseCategories;
+    setCategory(popularCategories(transactions,list,next)[0]);
+    if (next === 'transfer' && account === toAccount)
+      setToAccount(settings.accounts.find(a=>a!==account) ?? '');
+  }
 
-  const categoryOptions =
-    availableCategories.includes(category) || type === 'transfer'
-      ? availableCategories
-      : [category, ...availableCategories];
-
-  const accountOptions = settings.accounts.includes(account)
-    ? settings.accounts
-    : [account, ...settings.accounts];
-
-  const toAccountOptions = settings.accounts.includes(toAccount)
-    ? settings.accounts
-    : [toAccount, ...settings.accounts];
-
-  const handleTypeChange = (nextType: TransactionType) => {
-    setType(nextType);
-    setError(null);
-    if (nextType === 'income') {
-      if (!settings.incomeCategories.includes(category)) {
-        setCategory(settings.incomeCategories[0] ?? 'Salary');
-      }
-    } else if (nextType === 'expense') {
-      if (!settings.expenseCategories.includes(category)) {
-        setCategory(settings.expenseCategories[0] ?? 'Other Expense');
-      }
+  function submit(event:FormEvent) {
+    event.preventDefault();
+    if(tool) return;
+    if (!/^\d{1,12}(\.\d{0,2})?$/.test(amount) || Number(amount)<=0)
+      return setError('Enter a positive amount with up to two decimal places.');
+    if (type==='transfer' && (!toAccount || account===toAccount))
+      return setError('Choose two different accounts. Add another account in Settings if needed.');
+    if (!date || !account) return setError('Choose a date and account.');
+    const now=new Date();
+    const current=localStamp(now);
+    let stamp;
+    try {
+      stamp=resolveStamp(chosenDate??current.date,chosenTime??current.time,edit,now);
+    } catch (err) {
+      return setError(err instanceof Error ? err.message : 'Check the transaction time.');
     }
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const numericAmount = Number(amount);
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      setError('Please enter a valid amount in ₹ greater than zero.');
-      return;
-    }
-
-    if (type === 'transfer' && settings.accounts.length > 1 && account === toAccount) {
-      setError('From Account and To Account must be different for a transfer.');
-      return;
-    }
-
-    const cleanTitle =
-      title.trim() || (type === 'transfer' ? `Transfer to ${toAccount}` : '');
-    if (!cleanTitle) {
-      setError('Please enter a short description.');
-      return;
-    }
-
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      setError('Please choose a valid date.');
-      return;
-    }
-
+    const transfer = type==='transfer';
+    const list = parseTags(tags);
     onSave({
-      id: editingTransaction?.id,
-      type,
-      amount: Math.round(numericAmount * 100) / 100,
-      title: cleanTitle,
-      category: type === 'transfer' ? 'Transfer' : category,
-      account,
-      toAccount: type === 'transfer' ? toAccount : undefined,
-      date,
-      notes: notes.trim() || undefined,
+      id:edit?.id, type, amount:paise(Number(amount)), ...stamp, account,
+      title:title.trim() || (transfer ? 'Transfer to '+toAccount : category),
+      category:transfer ? 'Transfer' : category, toAccount:transfer ? toAccount : undefined,
+      notes:notes.trim() || undefined, tags:list.length ? list : undefined,
+      paymentMethod:method || undefined, favourite:favourite || undefined
     });
     onClose();
-  };
+  }
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/55 backdrop-blur-[2px]"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="tx-modal-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto bg-[var(--color-surface)] border-t sm:border border-[var(--color-hairline)] rounded-t-2xl sm:rounded-lg shadow-xl">
-        {/* Mobile drag handle affordance */}
-        <div className="sm:hidden pt-3 pb-1 flex justify-center" aria-hidden="true">
-          <span className="w-10 h-1 bg-[var(--color-hairline)] rounded-full" />
+  return <dialog ref={dialog} aria-labelledby="tx-modal-title" onCancel={onClose}
+    className="m-auto mb-0 sm:mb-auto w-full max-w-lg max-h-[95dvh] rounded-t-2xl sm:rounded-2xl bg-surface text-ink shadow-xl backdrop:bg-black/50">
+    <form onSubmit={submit} className="flex flex-col max-h-[95dvh]">
+      <header className="flex items-center gap-2 px-4 py-2 border-b border-hairline">
+        <h2 id="tx-modal-title" className="flex-1 font-display text-xl font-semibold">{edit ? 'Edit transaction' : draft.copy ? 'Repeat entry' : 'New entry'}</h2>
+        <button type="button" aria-label="Favourite" aria-pressed={favourite} onClick={()=>setFavourite(!favourite)} className="p-3">
+          <Star size={20} fill={favourite ? 'currentColor' : 'none'}/>
+        </button>
+        <button type="button" onClick={onClose} aria-label="Close dialog" className="p-3"><X size={20}/></button>
+      </header>
+      <div className="overflow-y-auto overscroll-contain p-4 space-y-4">
+        <div className="grid grid-cols-3 rounded-xl bg-paper p-1">
+          {(['expense','income','transfer'] as const).map(t=><button key={t} type="button" aria-pressed={type===t}
+            onClick={()=>switchType(t)} className="capitalize h-10 text-sm rounded-lg aria-pressed:bg-accent aria-pressed:text-white">{t}</button>)}
         </div>
-
-        <div className="px-5 sm:px-6 py-4 sm:py-5 border-b border-[var(--color-hairline)] flex items-center justify-between gap-4">
-          <h2 id="tx-modal-title" className="font-display text-xl font-semibold text-[var(--color-madder)]">
-            {editingTransaction ? 'Edit Transaction' : 'Add Transaction'}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close dialog"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[var(--color-madder-muted)] hover:text-[var(--color-madder)] rounded-md transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+        <div className="flex items-center gap-2 border-b border-hairline pb-2">
+          <span className="text-2xl text-ink-muted">₹</span>
+          <input id="tx-amount" ref={input} aria-label="Amount in rupees" inputMode="decimal" placeholder="0.00"
+            className="w-full min-w-0 text-3xl font-mono font-semibold outline-none" value={amount}
+            onFocus={()=>setPad(false)} onChange={e=>{setAmount(e.target.value);setError('');}}/>
+          <button type="button" aria-label="Numeric keypad" aria-expanded={pad} onClick={()=>{setTool("");setPad(!pad);}} className="rounded-lg bg-paper p-3"><Calculator size={20}/></button>
         </div>
-
-        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5">
-          {/* 3-way Type Switch: Expense | Income | Transfer */}
-          <div>
-            <span className="block text-xs font-medium text-[var(--color-madder-muted)] mb-2">
-              Transaction Type
-            </span>
-            <div className="grid grid-cols-3 gap-1.5 p-1 bg-[var(--color-paper)] border border-[var(--color-hairline)] rounded-lg">
-              <button
-                type="button"
-                onClick={() => handleTypeChange('expense')}
-                className={`min-h-[42px] px-2 text-sm font-medium rounded-md transition-colors duration-150 ${
-                  type === 'expense'
-                    ? 'bg-[var(--color-carmine-solid)] text-white'
-                    : 'text-[var(--color-madder-muted)] hover:text-[var(--color-madder)]'
-                }`}
-              >
-                Expense
-              </button>
-              <button
-                type="button"
-                onClick={() => handleTypeChange('income')}
-                className={`min-h-[42px] px-2 text-sm font-medium rounded-md transition-colors duration-150 ${
-                  type === 'income'
-                    ? 'bg-[var(--color-salvia)] text-[var(--color-madder-deep)] font-semibold'
-                    : 'text-[var(--color-madder-muted)] hover:text-[var(--color-madder)]'
-                }`}
-              >
-                Income
-              </button>
-              <button
-                type="button"
-                onClick={() => handleTypeChange('transfer')}
-                className={`min-h-[42px] px-2 text-sm font-medium rounded-md transition-colors duration-150 ${
-                  type === 'transfer'
-                    ? 'bg-[var(--color-accent)] text-white'
-                    : 'text-[var(--color-madder-muted)] hover:text-[var(--color-madder)]'
-                }`}
-              >
-                Transfer
-              </button>
-            </div>
+        <div className="flex gap-2 text-sm">
+          {['Calculator & split','Voice entry'].map(name=><button key={name} type="button"
+            className="rounded-lg bg-paper px-3 min-h-11 aria-expanded:text-accent aria-expanded:font-semibold"
+            aria-expanded={tool===name} onClick={()=>{setPad(false);setTool(tool===name?'':name);}}>
+            {tool===name?'Close ':''}{name}
+          </button>)}
+        </div>
+        {tool==='Calculator & split' && <CalculatorPanel amount={amount} apply={value=>{
+          setAmount(value);setError('');setTool('');
+        }}/>}
+        {tool==='Voice entry' && <VoiceEntry apply={(value,description)=>{
+          setAmount(value);setError('');setTool('');
+          if(description){
+            setTitle(description);
+            const match=recent.find(m=>m.title.toLowerCase()===description.toLowerCase());
+            if(match) setCategory(match.category);
+          }
+        }}/>}
+        {pad && <div className="grid grid-cols-4 gap-1.5">
+          {['1','2','3','Backspace','4','5','6','Clear','7','8','9','.','0','00','Done'].map(k=>
+            <button type="button" key={k} aria-label={k} className={'h-11 rounded-lg bg-paper font-mono flex justify-center items-center '+(k==='Done'?'col-span-2':'')}
+              onClick={()=>{setError(''); if(k==='Done') setPad(false); else setAmount(v=>keypad(v,k));}}>
+              {k==='Backspace'?<Delete size={18}/>:k}
+            </button>)}
+        </div>}
+        {type!=='transfer' && <div className="flex flex-wrap gap-1.5" aria-label="Frequent categories">
+          {popular.map(name=><button type="button" key={name} aria-pressed={category===name} onClick={()=>setCategory(name)}
+            className="rounded-full border border-hairline px-3 py-2 text-xs aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-white">{name}</button>)}
+        </div>}
+        <div className="grid grid-cols-2 gap-3">
+          {type!=='transfer' && <label className={label}>Category
+            <select id="tx-category" className={field} value={category} onChange={e=>setCategory(e.target.value)}>{choices(options,category)}</select>
+          </label>}
+          <label className={label}>{type==='transfer'?'From account':'Account'}
+            <select id={type==='transfer'?'tx-from-account':'tx-account'} className={field} value={account}
+              onChange={e=>{const next=e.target.value;if(next===toAccount)setToAccount(account);setAccount(next);}}>
+              {choices(settings.accounts,account)}
+            </select>
+          </label>
+          {type==='transfer' && <label className={label}>To account
+            <select id="tx-to-account" className={field} value={toAccount} onChange={e=>setToAccount(e.target.value)}>
+              {choices(settings.accounts.filter(a=>a!==account),toAccount)}
+            </select>
+          </label>}
+          <label className={label}>Payment method
+            <select id="tx-method" className={field} value={method} onChange={e=>setMethod(e.target.value)}>
+              <option value="">Unspecified</option>{choices(methods,method)}
+            </select>
+          </label>
+          <label className={label}>Time
+            <input id="tx-time" type="time" className={field} required={!edit || !!edit.time} value={time}
+              onChange={e=>{setTime(e.target.value); setDate(date); setError('');}}/>
+          </label>
+          <label className={label}>Date
+            <input id="tx-date" type="date" className={field} required value={date} onChange={e=>{setDate(e.target.value); setError('');}}/>
+          </label>
+          <div className="self-end text-xs text-ink-muted">
+            <button type="button" className="underline font-medium text-ink py-1" onClick={()=>{
+              setClock(localStamp()); setDate(undefined); setTime(undefined); setError('');
+            }}>Use current date and time</button>
+            <p>{!time ? 'Time unknown' : Number.isFinite(offset) ? offsetLabel(offset) : ''}</p>
           </div>
-
-          {/* Amount (INR) & Date */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label
-                htmlFor="tx-amount"
-                className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1.5"
-              >
-                Amount (₹ INR)
-              </label>
-              <div className="relative">
-                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono text-base text-[var(--color-madder-muted)]">
-                  ₹
-                </span>
-                <input
-                  id="tx-amount"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  inputMode="decimal"
-                  placeholder="0"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  className="w-full min-h-[44px] pl-8 pr-3.5 py-2.5 text-base sm:text-sm font-mono tabular-nums text-[var(--color-madder)] bg-[var(--color-surface)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
-                  required
-                />
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="tx-date"
-                className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1.5"
-              >
-                Date
-              </label>
-              <input
-                id="tx-date"
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm font-mono tabular-nums text-[var(--color-madder)] bg-[var(--color-surface)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
-                required
-              />
-            </div>
+        </div>
+        <label className={label}>Description (optional)
+          <input id="tx-title" className={field} maxLength={80} placeholder={type==='transfer'?'Transfer to '+toAccount:category} value={title} onChange={e=>setTitle(e.target.value)}/>
+        </label>
+        {!!matches.length && <div className="space-y-1">
+          <p className={label}>{title?'Suggested descriptions and categories':'Recent merchants'}</p>
+          <div className="flex gap-2 flex-wrap">
+            {matches.map(m=><button type="button" key={m.title} className="rounded-lg bg-paper text-sm px-3 py-2 min-h-11 max-w-full break-words text-left"
+              onClick={()=>{setTitle(m.title);setCategory(m.category);}}>
+              {m.title} · <span className="text-ink-muted">{m.category}</span>
+            </button>)}
           </div>
-
-          {/* Description */}
-          <div>
-            <label
-              htmlFor="tx-title"
-              className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1.5"
-            >
-              Description {type === 'transfer' ? '(Optional)' : ''}
-            </label>
-            <input
-              id="tx-title"
-              type="text"
-              placeholder={
-                type === 'income'
-                  ? 'e.g., Monthly Salary, Freelance Payment'
-                  : type === 'transfer'
-                  ? 'e.g., Savings Transfer, ATM Withdrawal'
-                  : 'e.g., Kirana Groceries, Electricity Bill'
-              }
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              maxLength={80}
-              className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm text-[var(--color-madder)] bg-[var(--color-surface)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
-              required={type !== 'transfer'}
-            />
-          </div>
-
-          {/* Category & Account OR From -> To Account for Transfers */}
-          {type === 'transfer' ? (
-            <div className="grid grid-cols-1 sm:grid-cols-11 gap-3 items-end">
-              <div className="sm:col-span-5">
-                <label
-                  htmlFor="tx-from-account"
-                  className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1.5"
-                >
-                  From Account
-                </label>
-                <select
-                  id="tx-from-account"
-                  value={account}
-                  onChange={(e) => setAccount(e.target.value)}
-                  className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm text-[var(--color-madder)] bg-[var(--color-surface)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
-                >
-                  {accountOptions.map((acc) => (
-                    <option key={acc} value={acc}>
-                      {acc}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="hidden sm:flex sm:col-span-1 justify-center pb-3 text-[var(--color-madder-muted)]">
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </div>
-
-              <div className="sm:col-span-5">
-                <label
-                  htmlFor="tx-to-account"
-                  className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1.5"
-                >
-                  To Account
-                </label>
-                <select
-                  id="tx-to-account"
-                  value={toAccount}
-                  onChange={(e) => setToAccount(e.target.value)}
-                  className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm text-[var(--color-madder)] bg-[var(--color-surface)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
-                >
-                  {toAccountOptions.map((acc) => (
-                    <option key={acc} value={acc}>
-                      {acc}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label
-                  htmlFor="tx-category"
-                  className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1.5"
-                >
-                  Category
-                </label>
-                <select
-                  id="tx-category"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm text-[var(--color-madder)] bg-[var(--color-surface)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
-                >
-                  {categoryOptions.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="tx-account"
-                  className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1.5"
-                >
-                  Account / Method
-                </label>
-                <select
-                  id="tx-account"
-                  value={account}
-                  onChange={(e) => setAccount(e.target.value)}
-                  className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm text-[var(--color-madder)] bg-[var(--color-surface)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
-                >
-                  {accountOptions.map((acc) => (
-                    <option key={acc} value={acc}>
-                      {acc}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          )}
-
-          {/* Notes */}
-          <div>
-            <label
-              htmlFor="tx-notes"
-              className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1.5"
-            >
-              Notes (Optional)
-            </label>
-            <textarea
-              id="tx-notes"
-              rows={2}
-              placeholder="UPI ref, merchant note, or reminder"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              maxLength={240}
-              className="w-full px-3.5 py-2 text-base sm:text-sm text-[var(--color-madder)] bg-[var(--color-surface)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)] resize-none"
-            />
-          </div>
-
-          {error && (
-            <p className="text-sm font-medium text-[var(--color-carmine)]" role="alert">
-              {error}
-            </p>
-          )}
-
-          <div className="pt-2 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 border-t border-[var(--color-hairline)]">
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-[44px] px-4 py-2 text-sm font-medium text-[var(--color-madder-muted)] hover:text-[var(--color-madder)] rounded-md transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="min-h-[46px] px-5 py-2 text-sm font-medium text-white bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] rounded-md transition-colors"
-            >
-              {editingTransaction ? 'Save Changes' : 'Save Transaction'}
-            </button>
-          </div>
-        </form>
+        </div>}
+        <label className={label}>Tags<input id="tx-tags" className={field} placeholder="work, travel" value={tags} maxLength={160} onChange={e=>setTags(e.target.value)}/></label>
+        <label className={label}>Notes<textarea id="tx-notes" className={field+' py-2'} rows={1} maxLength={240} value={notes} onChange={e=>setNotes(e.target.value)}/></label>
       </div>
-    </div>
-  );
+      <footer className="p-3 border-t border-hairline">
+        {error && <p role="alert" className="mb-2 text-sm text-carmine">{error}</p>}
+        <button type="submit" disabled={!!tool} className="disabled:opacity-50 w-full rounded-xl bg-accent py-3 text-white font-medium">{edit?'Save changes':'Save '+type}</button>
+      </footer>
+    </form>
+  </dialog>;
 }

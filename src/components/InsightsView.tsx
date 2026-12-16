@@ -1,3 +1,7 @@
+import {PaymentHistory,type PaymentActions} from './PaymentHistory';
+import {PlanningView} from './PlanningView';
+import type {Plan} from '../types/finance';
+import {balances, canLog, paise} from '../utils/ledger';
 import React, { useMemo, useState } from 'react';
 import {
   Calendar,
@@ -17,35 +21,20 @@ import {
   LoanRecord,
   RecurringCommitment,
   Transaction,
-  TransactionType,
 } from '../types/finance';
 
-type InsightsTab = 'summary' | 'loans' | 'commitments';
+type InsightsTab = 'budgets' | 'goals' | 'reports' | 'summary' | 'loans' | 'commitments';
 
-interface InsightsViewProps {
+interface InsightsViewProps extends PaymentActions {
+  onPlan:(plan:Plan)=>void;
   transactions: Transaction[];
   loans: LoanRecord[];
   commitments: RecurringCommitment[];
   settings: LedgerSettings;
   onAddLoan: (loan: Omit<LoanRecord, 'id' | 'createdAt'>) => void;
-  onSettleLoanAmount: (
-    loanId: string,
-    deltaAmount: number,
-    alsoLogTransaction: boolean
-  ) => void;
   onDeleteLoan: (loanId: string) => void;
   onAddCommitment: (item: Omit<RecurringCommitment, 'id' | 'createdAt'>) => void;
-  onLogCommitmentToLedger: (commitment: RecurringCommitment) => void;
   onDeleteCommitment: (id: string) => void;
-  onQuickAddTransaction: (payload: {
-    type: TransactionType;
-    amount: number;
-    title: string;
-    category: string;
-    account: string;
-    date: string;
-    notes?: string;
-  }) => void;
 }
 
 function getPreviousYearMonth(ym: string): string {
@@ -69,15 +58,15 @@ function formatDayOrdinal(day: number): string {
 }
 
 export function InsightsView({
+  onPlan,
   transactions,
   loans,
   commitments,
   settings,
   onAddLoan,
-  onSettleLoanAmount,
+  onPayment,onStart,onReverse,
   onDeleteLoan,
   onAddCommitment,
-  onLogCommitmentToLedger,
   onDeleteCommitment,
 }: InsightsViewProps) {
   const [activeTab, setActiveTab] = useState<InsightsTab>('summary');
@@ -94,12 +83,8 @@ export function InsightsView({
   const [loanDate, setLoanDate] = useState(todayIso);
   const [loanNotes, setLoanNotes] = useState('');
 
-  // Loan settle inline state
-  const [settlingLoanId, setSettlingLoanId] = useState<string | null>(null);
-  const [settleAmount, setSettleAmount] = useState('');
-  const [settleLogTx, setSettleLogTx] = useState(true);
-
-  // Commitment add form state
+  const historyProps={transactions,onPayment,onStart,onReverse};
+  const [startMonth,setStartMonth]=useState(currentMonth);
   const [showCommForm, setShowCommForm] = useState(false);
   const [commKind, setCommKind] = useState<CommitmentKind>('emi');
   const [commTitle, setCommTitle] = useState('');
@@ -108,7 +93,8 @@ export function InsightsView({
   const [commTotalInst, setCommTotalInst] = useState('12');
   const [commPaidInst, setCommPaidInst] = useState('0');
   const [commAccount, setCommAccount] = useState(settings.accounts[0] ?? 'Bank Account');
-  const [commCategory, setCommCategory] = useState('EMI & Loan');
+  const [commCategory, setCommCategory] = useState(settings.expenseCategories.includes('EMI & Loan')?'EMI & Loan':settings.expenseCategories[0]);
+  const commCategories=commKind==='salary'?settings.incomeCategories:settings.expenseCategories;
   const [commNotes, setCommNotes] = useState('');
 
   // Financial summary calculations
@@ -119,6 +105,7 @@ export function InsightsView({
     let prevExp = 0;
 
     for (const tx of transactions) {
+      if (tx.loanId || tx.date>todayIso) continue;
       if (tx.date.startsWith(currentMonth)) {
         if (tx.type === 'income') curInc += tx.amount;
         else if (tx.type === 'expense') curExp += tx.amount;
@@ -144,58 +131,10 @@ export function InsightsView({
       savingsRate,
       expDeltaPct,
     };
-  }, [transactions, currentMonth, prevMonth]);
+  }, [transactions, currentMonth, prevMonth, todayIso]);
 
   // Account balances accounting for Income, Expense, and Transfers
-  const accountBalances = useMemo(() => {
-    const map = new Map<
-      string,
-      { income: number; expense: number; transferIn: number; transferOut: number; balance: number }
-    >();
-
-    for (const acc of settings.accounts) {
-      map.set(acc, { income: 0, expense: 0, transferIn: 0, transferOut: 0, balance: 0 });
-    }
-
-    for (const tx of transactions) {
-      const src = map.get(tx.account) ?? {
-        income: 0,
-        expense: 0,
-        transferIn: 0,
-        transferOut: 0,
-        balance: 0,
-      };
-
-      if (tx.type === 'income') {
-        src.income += tx.amount;
-        src.balance += tx.amount;
-        map.set(tx.account, src);
-      } else if (tx.type === 'expense') {
-        src.expense += tx.amount;
-        src.balance -= tx.amount;
-        map.set(tx.account, src);
-      } else if (tx.type === 'transfer') {
-        src.transferOut += tx.amount;
-        src.balance -= tx.amount;
-        map.set(tx.account, src);
-
-        if (tx.toAccount) {
-          const dest = map.get(tx.toAccount) ?? {
-            income: 0,
-            expense: 0,
-            transferIn: 0,
-            transferOut: 0,
-            balance: 0,
-          };
-          dest.transferIn += tx.amount;
-          dest.balance += tx.amount;
-          map.set(tx.toAccount, dest);
-        }
-      }
-    }
-
-    return Array.from(map.entries()).map(([name, data]) => ({ name, ...data }));
-  }, [transactions, settings.accounts]);
+  const accountBalances = useMemo(() => balances(settings,transactions.filter(t=>t.date<=todayIso)), [settings, transactions,todayIso]);
 
   // Loan summaries
   const loanSummary = useMemo(() => {
@@ -268,13 +207,18 @@ export function InsightsView({
     e.preventDefault();
     const total = Number(loanTotal);
     const settled = Number(loanSettled || 0);
-    if (!loanPerson.trim() || !Number.isFinite(total) || total <= 0) return;
+    if (!Number.isSafeInteger(Math.round(total * 100))) return;
+    if (!loanPerson.trim() || !Number.isFinite(total) || total < 0.01 || !Number.isFinite(settled)) return;
 
+    if (settled < 0 || settled > total) {
+      window.alert('Settled amount must be between zero and the loan total.');
+      return;
+    }
     onAddLoan({
       direction: loanDirection,
       person: loanPerson.trim(),
-      totalAmount: Math.round(total * 100) / 100,
-      settledAmount: Math.min(total, Math.max(0, Math.round(settled * 100) / 100)),
+      totalAmount: paise(total),
+      settledAmount: Math.min(paise(total), Math.max(0, paise(settled))),
       expectedDate: loanDate,
       notes: loanNotes.trim() || undefined,
     });
@@ -286,19 +230,12 @@ export function InsightsView({
     setShowLoanForm(false);
   };
 
-  const handleConfirmSettle = (loan: LoanRecord) => {
-    const val = Number(settleAmount);
-    if (!Number.isFinite(val) || val <= 0) return;
-    onSettleLoanAmount(loan.id, val, settleLogTx);
-    setSettlingLoanId(null);
-    setSettleAmount('');
-  };
-
   const handleCreateCommitment = (e: React.FormEvent) => {
     e.preventDefault();
     const amt = Number(commAmount);
     const day = Math.min(31, Math.max(1, Math.round(Number(commDay) || 1)));
-    if (!commTitle.trim() || !Number.isFinite(amt) || amt <= 0) return;
+    if (!Number.isSafeInteger(Math.round(amt * 100))) return;
+    if (!commTitle.trim() || !Number.isFinite(amt) || amt < 0.01) return;
 
     const totalInst =
       commKind === 'emi' ? Math.max(1, Math.round(Number(commTotalInst) || 1)) : undefined;
@@ -307,10 +244,15 @@ export function InsightsView({
         ? Math.min(totalInst!, Math.max(0, Math.round(Number(commPaidInst) || 0)))
         : undefined;
 
+    if(commKind==='emi' && (Number(commPaidInst)>Number(commTotalInst) || !startMonth)) {
+      return window.alert('Check the first due month and paid installment count.');
+    }
     onAddCommitment({
+      startMonth:commKind==='emi'?startMonth:undefined,
+      openingPaid:paidInst,
       kind: commKind,
       title: commTitle.trim(),
-      amount: Math.round(amt * 100) / 100,
+      amount: paise(amt),
       dayOfMonth: day,
       totalInstallments: totalInst,
       paidInstallments: paidInst,
@@ -329,9 +271,9 @@ export function InsightsView({
     const remaining = Math.max(0, loan.totalAmount - loan.settledAmount);
     const pct = loan.totalAmount > 0 ? (loan.settledAmount / loan.totalAmount) * 100 : 0;
     const isTaken = loan.direction === 'taken';
-    const isSettled = remaining <= 0.01;
+    const isSettled = remaining === 0;
     const isOverdue = !isSettled && loan.expectedDate < todayIso;
-    const isSettling = settlingLoanId === loan.id;
+
 
     return (
       <div
@@ -410,59 +352,12 @@ export function InsightsView({
           <p className="text-xs text-[var(--color-madder-muted)]">{loan.notes}</p>
         )}
 
-        {/* Settle / Delete Actions */}
-        {isSettling ? (
-          <div className="pt-2 border-t border-[var(--color-hairline)] space-y-2.5">
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="number"
-                min="1"
-                step="1"
-                max={remaining}
-                placeholder={`Amount (max ₹${remaining})`}
-                value={settleAmount}
-                onChange={(e) => setSettleAmount(e.target.value)}
-                className="flex-1 min-h-[42px] px-3 py-2 text-sm font-mono tabular-nums bg-[var(--color-surface)] text-[var(--color-madder)] border border-[var(--color-madder)] rounded-md"
-                autoFocus
-              />
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleConfirmSettle(loan)}
-                  className="min-h-[42px] px-4 py-2 text-xs font-medium text-white bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] rounded-md"
-                >
-                  Save
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSettlingLoanId(null)}
-                  className="min-h-[42px] px-3 py-2 text-xs text-[var(--color-madder-muted)]"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-            <label className="flex items-center gap-2 text-xs text-[var(--color-madder-muted)]">
-              <input
-                type="checkbox"
-                checked={settleLogTx}
-                onChange={(e) => setSettleLogTx(e.target.checked)}
-                className="w-4 h-4 accent-[var(--color-madder)]"
-              />
-              <span>
-                Also record as {isTaken ? 'Expense' : 'Income'} in Transaction Ledger
-              </span>
-            </label>
-          </div>
-        ) : (
-          <div className="pt-2 border-t border-[var(--color-hairline)] flex items-center justify-between gap-2">
+        <PaymentHistory {...historyProps} loan={loan}/>
+          <div className="pt-2 border-t border-hairline flex items-center justify-between gap-2">
             {!isSettled ? (
               <button
                 type="button"
-                onClick={() => {
-                  setSettlingLoanId(loan.id);
-                  setSettleAmount(String(remaining));
-                }}
+                onClick={()=>onPayment({due:{kind:"loan",item:loan}})}
                 className="min-h-[40px] px-3 py-1.5 text-xs font-medium text-[var(--color-madder)] border border-[var(--color-hairline)] hover:border-[var(--color-madder)] rounded-md transition-colors"
               >
                 {isTaken ? '+ Record Repayment' : '+ Mark Received'}
@@ -483,7 +378,6 @@ export function InsightsView({
               <Trash2 className="w-4 h-4" />
             </button>
           </div>
-        )}
       </div>
     );
   };
@@ -493,10 +387,10 @@ export function InsightsView({
       {/* Header */}
       <div className="pb-3 border-b border-[var(--color-hairline)]">
         <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--color-madder)]">
-          Insights, Loans & EMIs
+          Insights & planning
         </h1>
         <p className="mt-1 text-xs sm:text-sm text-[var(--color-madder-muted)]">
-          Monthly cashflow analysis, loans taken or given with due dates, EMIs, and salary schedules.
+          Track balances, set spending limits and review upcoming payments.
         </p>
       </div>
 
@@ -510,7 +404,7 @@ export function InsightsView({
             {formatINR(monthlyMetrics.curNet)}
           </p>
           <p className="mt-1 text-[11px] sm:text-xs text-[var(--color-madder-muted)] tabular-nums">
-            Savings rate {monthlyMetrics.savingsRate.toFixed(0)}%
+            {monthlyMetrics.curInc?'Savings rate '+monthlyMetrics.savingsRate.toFixed(0)+'%':'No income recorded yet'}
           </p>
         </div>
 
@@ -551,13 +445,16 @@ export function InsightsView({
         </div>
       </section>
 
-      {/* Segmented Section Tabs (Non-scrolling 3-column grid) */}
-      <div className="grid grid-cols-3 gap-1 p-1 bg-[var(--color-surface)] border border-[var(--color-hairline)] rounded-xl sm:rounded-lg">
+      {/* Segmented Section Tabs (Planning and ledger) */}
+      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 p-1 bg-[var(--color-surface)] border border-[var(--color-hairline)] rounded-xl sm:rounded-lg">
         {(
           [
             { id: 'summary', label: 'Summary' },
             { id: 'loans', label: 'Loans' },
-            { id: 'commitments', label: 'EMIs & Bills' },
+            { id: 'commitments', label: 'Recurring' },
+            { id: 'budgets', label: 'Budgets' },
+            { id: 'goals', label: 'Goals' },
+            { id: 'reports', label: 'Reports' },
           ] as const
         ).map((tab) => {
           const active = activeTab === tab.id;
@@ -565,8 +462,9 @@ export function InsightsView({
             <button
               key={tab.id}
               type="button"
+              aria-pressed={active}
               onClick={() => setActiveTab(tab.id)}
-              className={`min-h-[42px] px-2 sm:px-4 py-2 text-xs sm:text-sm font-medium rounded-lg sm:rounded-md transition-colors text-center truncate ${
+              className={`min-h-11 px-1 sm:px-2 py-2 text-xs sm:text-sm font-medium rounded-lg sm:rounded-md transition-colors text-center ${
                 active
                   ? 'bg-[var(--color-accent)] text-white'
                   : 'text-[var(--color-madder-muted)] hover:text-[var(--color-madder)]'
@@ -578,6 +476,7 @@ export function InsightsView({
         })}
       </div>
 
+      <PlanningView key={activeTab} tab={activeTab} books={{transactions,loans,commitments,settings}} onPlan={onPlan}/>
       {/* TAB 1: SPENDING & ACCOUNT BALANCES */}
       {activeTab === 'summary' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
@@ -610,7 +509,7 @@ export function InsightsView({
               </div>
 
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[var(--color-madder-muted)]">Expense change vs last month</span>
+                <span className="text-[var(--color-madder-muted)]">Month to date vs full last month</span>
                 <span
                   className={`font-mono tabular-nums font-semibold ${
                     monthlyMetrics.expDeltaPct === null
@@ -634,7 +533,7 @@ export function InsightsView({
           <section className="lg:col-span-7 bg-[var(--color-surface)] border border-[var(--color-hairline)] rounded-xl sm:rounded-lg overflow-hidden">
             <div className="px-5 sm:px-6 py-4 border-b border-[var(--color-hairline)]">
               <h2 className="font-display text-lg font-semibold text-[var(--color-madder)]">
-                Account Balances (All-Time)
+                Account Balances Through Today
               </h2>
               <p className="text-xs text-[var(--color-madder-muted)] mt-0.5">
                 Includes credits, debits, and internal transfers between your accounts.
@@ -659,6 +558,8 @@ export function InsightsView({
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono tabular-nums text-[var(--color-madder-muted)]">
+                    <span>Opening {formatINR(acc.opening)}</span>
+                    {acc.principal !== 0 && <span>Loan principal {formatINR(acc.principal)}</span>}
                     <span>In {formatINR(acc.income)}</span>
                     <span aria-hidden="true">·</span>
                     <span>Out {formatINR(acc.expense)}</span>
@@ -731,54 +632,54 @@ export function InsightsView({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <div>
-                  <label className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
+                  <label htmlFor="loanPerson" className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
                     {loanDirection === 'taken' ? 'Lender Name' : 'Borrower Name'}
                   </label>
                   <input
                     type="text"
                     required
                     placeholder="e.g., Arjun Mehta"
-                    value={loanPerson}
+                    id="loanPerson" value={loanPerson}
                     onChange={(e) => setLoanPerson(e.target.value)}
                     className="w-full min-h-[44px] px-3 py-2 text-sm bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
+                  <label htmlFor="loanTotal" className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
                     Total Amount (₹)
                   </label>
                   <input
                     type="number"
-                    min="1"
-                    step="1"
+                    min="0.01"
+                    step="0.01" inputMode="decimal"
                     required
                     placeholder="15000"
-                    value={loanTotal}
+                    id="loanTotal" value={loanTotal}
                     onChange={(e) => setLoanTotal(e.target.value)}
                     className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
+                  <label htmlFor="loanSettled" className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
                     Already {loanDirection === 'taken' ? 'Paid' : 'Received'} (₹)
                   </label>
                   <input
                     type="number"
                     min="0"
-                    step="1"
-                    value={loanSettled}
+                    step="0.01" inputMode="decimal"
+                    id="loanSettled" value={loanSettled}
                     onChange={(e) => setLoanSettled(e.target.value)}
                     className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
+                  <label htmlFor="loanDate" className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
                     Expected {loanDirection === 'taken' ? 'Payback' : 'Receive'} Date
                   </label>
                   <input
                     type="date"
                     required
-                    value={loanDate}
+                    id="loanDate" value={loanDate}
                     onChange={(e) => setLoanDate(e.target.value)}
                     className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                   />
@@ -786,13 +687,13 @@ export function InsightsView({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
+                <label htmlFor="loanNotes" className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
                   Notes (Optional)
                 </label>
                 <input
                   type="text"
                   placeholder="Agreement or reminder note"
-                  value={loanNotes}
+                  id="loanNotes" value={loanNotes}
                   onChange={(e) => setLoanNotes(e.target.value)}
                   className="w-full min-h-[44px] px-3 py-2 text-sm bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                 />
@@ -863,7 +764,7 @@ export function InsightsView({
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-[var(--color-madder-muted)]">
-              Track EMI amounts, monthly due dates, remaining installments, salary credits, and fixed bills.
+              Track EMI amounts, monthly due dates, remaining installments, salary credits, bills and monthly subscriptions.
             </p>
             <button
               type="button"
@@ -871,7 +772,7 @@ export function InsightsView({
               className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] rounded-lg sm:rounded-md transition-colors"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>{showCommForm ? 'Close Form' : 'Add EMI / Salary / Bill'}</span>
+              <span>{showCommForm ? 'Close Form' : 'Add recurring entry'}</span>
             </button>
           </div>
 
@@ -884,12 +785,13 @@ export function InsightsView({
                 New Recurring Entry
               </h3>
 
-              <div className="grid grid-cols-3 gap-1.5 p-1 bg-[var(--color-paper)] border border-[var(--color-hairline)] rounded-lg">
+              <div className="grid grid-cols-2 gap-1.5 p-1 bg-[var(--color-paper)] border border-[var(--color-hairline)] rounded-lg">
                 {(
                   [
                     { id: 'emi', label: 'EMI' },
                     { id: 'salary', label: 'Salary (Income)' },
                     { id: 'bill', label: 'Fixed Bill' },
+                    { id: 'subscription', label: 'Subscription' },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -899,6 +801,8 @@ export function InsightsView({
                       setCommKind(opt.id);
                       if (opt.id === 'salary') {
                         setCommCategory(settings.incomeCategories[0] ?? 'Salary');
+                      } else if (opt.id === 'subscription') {
+                        setCommCategory(settings.expenseCategories.includes('Subscriptions')?'Subscriptions':settings.expenseCategories[0]);
                       } else if (opt.id === 'emi') {
                         setCommCategory(
                           settings.expenseCategories.includes('EMI & Loan')
@@ -906,7 +810,7 @@ export function InsightsView({
                             : settings.expenseCategories[0] ?? 'Other Expense'
                         );
                       } else {
-                        setCommCategory(settings.expenseCategories[0] ?? 'Housing & Rent');
+                        setCommCategory(settings.expenseCategories.includes('Utilities & Bills')?'Utilities & Bills':settings.expenseCategories[0]);
                       }
                     }}
                     className={`min-h-[42px] px-2 text-xs sm:text-sm font-medium rounded-md transition-colors ${
@@ -922,7 +826,7 @@ export function InsightsView({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <div>
-                  <label className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
+                  <label htmlFor="commTitle" className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
                     Title
                   </label>
                   <input
@@ -933,30 +837,30 @@ export function InsightsView({
                         ? 'e.g., Home Loan EMI'
                         : commKind === 'salary'
                         ? 'e.g., Monthly Salary'
-                        : 'e.g., House Rent'
+                        : commKind === 'subscription' ? 'e.g., Music plan' : 'e.g., House Rent'
                     }
-                    value={commTitle}
+                    id="commTitle" value={commTitle}
                     onChange={(e) => setCommTitle(e.target.value)}
                     className="w-full min-h-[44px] px-3 py-2 text-sm bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
+                  <label htmlFor="commAmount" className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
                     Amount (₹)
                   </label>
                   <input
                     type="number"
-                    min="1"
-                    step="1"
+                    min="0.01"
+                    step="0.01" inputMode="decimal"
                     required
                     placeholder="6450"
-                    value={commAmount}
+                    id="commAmount" value={commAmount}
                     onChange={(e) => setCommAmount(e.target.value)}
                     className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
+                  <label htmlFor="commDay" className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
                     Day of Month (1–31)
                   </label>
                   <input
@@ -964,17 +868,17 @@ export function InsightsView({
                     min="1"
                     max="31"
                     required
-                    value={commDay}
+                    id="commDay" value={commDay}
                     onChange={(e) => setCommDay(e.target.value)}
                     className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
+                  <label htmlFor="commAccount" className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
                     Account
                   </label>
                   <select
-                    value={commAccount}
+                    id="commAccount" value={commAccount}
                     onChange={(e) => setCommAccount(e.target.value)}
                     className="w-full min-h-[44px] px-3 py-2 text-sm bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                   >
@@ -987,45 +891,56 @@ export function InsightsView({
                 </div>
               </div>
 
+              <label className="block text-xs font-medium">Payment category
+                <select value={commCategory} onChange={e=>setCommCategory(e.target.value)}
+                  className="mt-1 w-full min-h-11 rounded-lg border border-hairline bg-paper px-3 text-sm">
+                  {commCategories.map(name=><option key={name}>{name}</option>)}
+                </select>
+              </label>
               {commKind === 'emi' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
+                    <label htmlFor="commTotalInst" className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
                       Total EMI Months
                     </label>
                     <input
                       type="number"
-                      min="1"
+                      min="1" max="1200"
                       required
-                      value={commTotalInst}
+                      id="commTotalInst" value={commTotalInst}
                       onChange={(e) => setCommTotalInst(e.target.value)}
                       className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
+                    <label htmlFor="commPaidInst" className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
                       EMIs Already Paid
                     </label>
                     <input
                       type="number"
                       min="0"
                       required
-                      value={commPaidInst}
+                      max={commTotalInst}
+                      id="commPaidInst" value={commPaidInst}
                       onChange={(e) => setCommPaidInst(e.target.value)}
                       className="w-full min-h-[44px] px-3 py-2 text-sm font-mono tabular-nums bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                     />
                   </div>
+                  <label className="col-span-full text-xs">First EMI due month
+                    <input type="month" required min="1000-01" max="9899-12" value={startMonth} onChange={e=>setStartMonth(e.target.value)} className="block w-full bg-paper p-3 border border-hairline rounded-lg"/>
+                    Already paid counts from this month onward.
+                  </label>
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
+                <label htmlFor="commNotes" className="block text-xs font-medium text-[var(--color-madder-muted)] mb-1">
                   Notes (Optional)
                 </label>
                 <input
                   type="text"
                   placeholder="Bank name, auto-debit info, or reminder"
-                  value={commNotes}
+                  id="commNotes" value={commNotes}
                   onChange={(e) => setCommNotes(e.target.value)}
                   className="w-full min-h-[44px] px-3 py-2 text-sm bg-[var(--color-paper)] text-[var(--color-madder)] border border-[var(--color-hairline)] rounded-md focus:outline-none focus:border-[var(--color-madder)]"
                 />
@@ -1073,7 +988,7 @@ export function InsightsView({
                     const leftCount = Math.max(0, total - paid);
                     const amountLeft = leftCount * emi.amount;
                     const pct = total > 0 ? (paid / total) * 100 : 0;
-                    const loggedThisMonth = emi.lastLoggedMonth === currentMonth;
+                    const loggedThisMonth = !canLog(emi,currentMonth,transactions);
 
                     return (
                       <div
@@ -1113,13 +1028,14 @@ export function InsightsView({
                           </div>
                         </div>
 
+                        <PaymentHistory {...historyProps} item={emi}/>
                         <div className="pt-2 border-t border-[var(--color-hairline)] flex items-center justify-between gap-2">
                           {leftCount === 0 ? (
                             <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-salvia-ink)]">
                               <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>EMI Completed</span>
                             </span>
-                          ) : loggedThisMonth ? (
+                          ) : emi.startMonth ? <span className="text-xs">{leftCount} installments left</span> : loggedThisMonth ? (
                             <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-salvia-ink)]">
                               <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>Paid for {formatMonthLabel(currentMonth)}</span>
@@ -1127,7 +1043,7 @@ export function InsightsView({
                           ) : (
                             <button
                               type="button"
-                              onClick={() => onLogCommitmentToLedger(emi)}
+                              onClick={()=>onPayment({due:{kind:'commitment',item:emi,month:currentMonth}})}
                               className="min-h-[40px] px-3 py-1.5 text-xs font-medium text-[var(--color-madder)] border border-[var(--color-hairline)] hover:border-[var(--color-madder)] rounded-md transition-colors"
                             >
                               Pay & Log This Month
@@ -1150,11 +1066,11 @@ export function InsightsView({
               )}
             </section>
 
-            {/* Salary & Recurring Bills */}
+            {/* Salaries, bills and subscriptions */}
             <section className="space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-lg font-semibold text-[var(--color-madder)]">
-                  Salary & Recurring Bills
+                  Salaries, bills and subscriptions
                 </h2>
                 {emiSummary.monthlySalaryTotal > 0 && (
                   <span className="font-mono tabular-nums text-xs font-semibold text-[var(--color-salvia-ink)]">
@@ -1165,13 +1081,13 @@ export function InsightsView({
 
               {salaryAndBillItems.length === 0 ? (
                 <div className="bg-[var(--color-surface)] border border-[var(--color-hairline)] rounded-xl p-6 text-sm text-[var(--color-madder-muted)]">
-                  No recurring salary or fixed bills added yet.
+                  No salaries, bills or subscriptions yet.
                 </div>
               ) : (
                 <div className="space-y-3">
                   {salaryAndBillItems.map((item) => {
                     const isSalary = item.kind === 'salary';
-                    const loggedThisMonth = item.lastLoggedMonth === currentMonth;
+                    const loggedThisMonth = !canLog(item,currentMonth,transactions);
 
                     return (
                       <div
@@ -1184,7 +1100,7 @@ export function InsightsView({
                               {item.title}
                             </h3>
                             <p className="mt-0.5 text-xs text-[var(--color-madder-muted)]">
-                              {isSalary ? 'Salary Income' : 'Fixed Bill'} ·{' '}
+                              {isSalary ? 'Salary Income' : item.kind==='subscription' ? 'Subscription' : 'Fixed Bill'} ·{' '}
                               {formatDayOrdinal(item.dayOfMonth)} of month · {item.account}
                             </p>
                           </div>
@@ -1200,8 +1116,9 @@ export function InsightsView({
                           </span>
                         </div>
 
+                        <PaymentHistory {...historyProps} item={item}/>
                         <div className="pt-2 border-t border-[var(--color-hairline)] flex items-center justify-between gap-2">
-                          {loggedThisMonth ? (
+                          {item.firstDueMonth && currentMonth<item.firstDueMonth ? <span>Starts {formatMonthLabel(item.firstDueMonth)}</span> : loggedThisMonth ? (
                             <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-salvia-ink)]">
                               <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>Logged for {formatMonthLabel(currentMonth)}</span>
@@ -1209,7 +1126,7 @@ export function InsightsView({
                           ) : (
                             <button
                               type="button"
-                              onClick={() => onLogCommitmentToLedger(item)}
+                              onClick={()=>onPayment({due:{kind:'commitment',item,month:currentMonth}})}
                               className="min-h-[40px] px-3 py-1.5 text-xs font-medium text-[var(--color-madder)] border border-[var(--color-hairline)] hover:border-[var(--color-madder)] rounded-md transition-colors"
                             >
                               {isSalary ? '+ Log Salary to Ledger' : '+ Log Bill to Ledger'}

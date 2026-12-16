@@ -1,29 +1,25 @@
+import {period,schedule,validMonth} from './payments.ts';
+import {newestFirst,offsetLabel,validDate,validTime} from './transactionTime.ts';
+import {convertPlan,readPlan} from './planning.ts';
+import { convertMoney, paise } from './ledger.ts';
 import {
   DEFAULT_ACCOUNTS,
   DEFAULT_EXPENSE_CATEGORIES,
   DEFAULT_INCOME_CATEGORIES,
-  ImportPreview,
-  LedgerBackup,
-  LedgerSettings,
-  LedgerState,
-  LoanRecord,
-  RecurringCommitment,
-  ThemeMode,
-  Transaction,
-  TransactionType,
-} from '../types/finance';
+  type ImportPreview,
+  type LedgerBackup,
+  type LedgerSettings,
+  type LedgerState,
+  type LoanRecord,
+  type RecurringCommitment,
+  type ThemeMode,
+  type Transaction,
+  type TransactionType,
+} from '../types/finance.ts';
 
 export const STORAGE_KEY = 'ledger237_state_v3';
-const LEGACY_KEYS = ['ledger237_state_v2', 'ledger237_state_v1'];
-export const CURRENT_SCHEMA_VERSION = 3;
-
-export const DEFAULT_SETTINGS: LedgerSettings = {
-  incomeCategories: [...DEFAULT_INCOME_CATEGORIES],
-  expenseCategories: [...DEFAULT_EXPENSE_CATEGORIES],
-  accounts: [...DEFAULT_ACCOUNTS],
-  theme: 'light',
-  lastBackupAt: null,
-};
+export const LEGACY_KEYS = ['ledger237_state_v2', 'ledger237_state_v1'];
+export const CURRENT_SCHEMA_VERSION = 4;
 
 export function createInitialState(): LedgerState {
   return {
@@ -34,6 +30,7 @@ export function createInitialState(): LedgerState {
     settings: {
       incomeCategories: [...DEFAULT_INCOME_CATEGORIES],
       expenseCategories: [...DEFAULT_EXPENSE_CATEGORIES],
+      openingBalances: {},
       accounts: [...DEFAULT_ACCOUNTS],
       theme: 'light',
       lastBackupAt: null,
@@ -65,22 +62,22 @@ function isLegacySeedId(id: string): boolean {
   );
 }
 
-export function loadLedgerState(): LedgerState {
+function readLegacyState(): LedgerState {
   try {
     const currentRaw = window.localStorage.getItem(STORAGE_KEY);
-    if (currentRaw) {
+    if (currentRaw !== null) {
       const parsed = JSON.parse(currentRaw) as Partial<LedgerState>;
+      if (parsed.version !== 3 ||
+          !Array.isArray(parsed.transactions) || !parsed.transactions.every(isValidTransaction) ||
+          !Array.isArray(parsed.loans) || !parsed.loans.every(isValidLoan) ||
+          !Array.isArray(parsed.commitments) || !parsed.commitments.every(isValidCommitment)) {
+        throw new Error('Unreadable ledger');
+      }
       return {
         version: CURRENT_SCHEMA_VERSION,
-        transactions: Array.isArray(parsed.transactions)
-          ? parsed.transactions.filter(isValidTransaction)
-          : [],
-        loans: Array.isArray(parsed.loans)
-          ? parsed.loans.filter(isValidLoan)
-          : [],
-        commitments: Array.isArray(parsed.commitments)
-          ? parsed.commitments.filter(isValidCommitment)
-          : [],
+        transactions: parsed.transactions,
+        loans: parsed.loans,
+        commitments: parsed.commitments,
         settings: {
           incomeCategories: sanitizeStringArray(
             parsed.settings?.incomeCategories,
@@ -90,6 +87,7 @@ export function loadLedgerState(): LedgerState {
             parsed.settings?.expenseCategories,
             DEFAULT_EXPENSE_CATEGORIES
           ),
+          openingBalances: {},
           accounts: sanitizeStringArray(parsed.settings?.accounts, DEFAULT_ACCOUNTS),
           theme: sanitizeTheme(parsed.settings?.theme),
           lastBackupAt:
@@ -105,6 +103,13 @@ export function loadLedgerState(): LedgerState {
       const legacyRaw = window.localStorage.getItem(legacyKey);
       if (!legacyRaw) continue;
       const parsed = JSON.parse(legacyRaw) as Partial<LedgerState>;
+      for (const [list, valid] of [
+        [parsed.transactions,isValidTransaction], [parsed.loans,isValidLoan], [parsed.commitments,isValidCommitment]
+      ] as const) {
+        if (list !== undefined && (!Array.isArray(list) || list.some(item=>!valid(item)))) {
+          throw new Error('Invalid legacy record');
+        }
+      }
       const migrated: LedgerState = {
         version: CURRENT_SCHEMA_VERSION,
         transactions: Array.isArray(parsed.transactions)
@@ -125,6 +130,7 @@ export function loadLedgerState(): LedgerState {
             parsed.settings?.expenseCategories,
             DEFAULT_EXPENSE_CATEGORIES
           ),
+          openingBalances: {},
           accounts: sanitizeStringArray(parsed.settings?.accounts, DEFAULT_ACCOUNTS),
           theme: sanitizeTheme(parsed.settings?.theme),
           lastBackupAt:
@@ -133,33 +139,17 @@ export function loadLedgerState(): LedgerState {
               : null,
         },
       };
-      saveLedgerState(migrated);
       return migrated;
     }
 
-    const emptyState = createInitialState();
-    saveLedgerState(emptyState);
-    return emptyState;
-  } catch {
     return createInitialState();
+  } catch {
+    throw new Error('Cannot read the saved ledger. Finora has stopped to preserve your data. Keep site data intact and check browser storage permissions.');
   }
 }
 
-export function saveLedgerState(state: LedgerState): void {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage quota errors gracefully
-  }
-}
-
-export function getStorageByteSize(): number {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY) || '';
-    return new Blob([raw]).size;
-  } catch {
-    return 0;
-  }
+export function loadLedgerState() {
+  return convertMoney(readLegacyState(), paise);
 }
 
 export function generateId(prefix = 'id'): string {
@@ -176,14 +166,14 @@ function isValidTransaction(item: unknown): item is Transaction {
     tx.type === 'income' || tx.type === 'expense' || tx.type === 'transfer';
   const validAmount = typeof tx.amount === 'number' && Number.isFinite(tx.amount) && tx.amount > 0;
   const validTitle = typeof tx.title === 'string' && tx.title.trim().length > 0;
-  const validDate = typeof tx.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(tx.date);
+  const dateOK = typeof tx.date === 'string' && validDate(tx.date);
   return (
     typeof tx.id === 'string' &&
     tx.id.length > 0 &&
     validType &&
     validAmount &&
     validTitle &&
-    validDate &&
+    dateOK &&
     typeof tx.category === 'string' &&
     typeof tx.account === 'string'
   );
@@ -193,7 +183,7 @@ function isValidLoan(item: unknown): item is LoanRecord {
   if (!item || typeof item !== 'object') return false;
   const l = item as Record<string, unknown>;
   return (
-    typeof l.id === 'string' &&
+    typeof l.id === 'string' && l.id.trim().length > 0 &&
     (l.direction === 'taken' || l.direction === 'given') &&
     typeof l.person === 'string' &&
     l.person.trim().length > 0 &&
@@ -202,24 +192,36 @@ function isValidLoan(item: unknown): item is LoanRecord {
     l.totalAmount > 0 &&
     typeof l.settledAmount === 'number' &&
     Number.isFinite(l.settledAmount) &&
-    l.settledAmount >= 0 &&
+    l.settledAmount >= 0 && l.settledAmount <= l.totalAmount &&
+    (l.notes === undefined || typeof l.notes === 'string') &&
     typeof l.expectedDate === 'string' &&
-    /^\d{4}-\d{2}-\d{2}$/.test(l.expectedDate)
+    validDate(l.expectedDate)
   );
 }
 
 function isValidCommitment(item: unknown): item is RecurringCommitment {
   if (!item || typeof item !== 'object') return false;
   const c = item as Record<string, unknown>;
+  if(c.kind==='emi'){
+    const total=c.totalInstallments??1;
+    const paid=c.paidInstallments??0;
+    if(typeof total!=='number' || !Number.isInteger(total) || total<1 || total>1200 ||
+       typeof paid!=='number' || !Number.isInteger(paid) || paid<0 || paid>total) return false;
+  }
   return (
-    typeof c.id === 'string' &&
-    (c.kind === 'emi' || c.kind === 'salary' || c.kind === 'bill') &&
+    typeof c.id === 'string' && c.id.trim().length>0 &&
+    typeof c.account==='string' && c.account.trim().length>0 &&
+    typeof c.category==='string' && c.category.trim().length>0 &&
+    (c.notes===undefined || typeof c.notes==='string') &&
+    (c.lastLoggedMonth==null || validMonth(c.lastLoggedMonth)) &&
+    (c.firstDueMonth===undefined || validMonth(c.firstDueMonth)) &&
+    (c.kind === 'emi' || c.kind === 'salary' || c.kind === 'bill' || c.kind === 'subscription') &&
     typeof c.title === 'string' &&
     c.title.trim().length > 0 &&
     typeof c.amount === 'number' &&
     Number.isFinite(c.amount) &&
     c.amount > 0 &&
-    typeof c.dayOfMonth === 'number' &&
+    typeof c.dayOfMonth === 'number' && Number.isInteger(c.dayOfMonth) &&
     c.dayOfMonth >= 1 &&
     c.dayOfMonth <= 31
   );
@@ -230,10 +232,9 @@ export function buildJsonBackup(state: LedgerState): LedgerBackup {
     app: 'Finora',
     version: CURRENT_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
-    transactions: state.transactions,
-    loans: state.loans,
-    commitments: state.commitments,
-    settings: state.settings,
+    ...convertMoney({transactions:state.transactions, loans:state.loans, commitments:state.commitments}, n => n / 100),
+    settings: {...state.settings, plan:state.settings.plan && convertPlan(state.settings.plan,n=>n/100), openingBalances: Object.fromEntries(
+      Object.entries(state.settings.openingBalances).map(([name,value]) => [name,value/100]))},
   };
 }
 
@@ -251,34 +252,37 @@ export function triggerFileDownload(content: string, filename: string, mimeType:
 
 export function buildCsvExport(transactions: Transaction[]): string {
   const headers = [
-    'Date',
+    'Date', 'Due month', 'Local time', 'UTC offset', 'Created at (UTC)', 'Updated at (UTC)',
     'Type',
     'Title',
     'Category',
     'Account',
     'To Account',
     'Amount (INR)',
+    'Payment method', 'Tags', 'Favourite',
     'Notes',
     'ID',
   ];
   const escapeCell = (val: string | number | undefined): string => {
-    const str = String(val ?? '');
-    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+    // Escape spreadsheet formulas in text without changing signed numeric amounts.
+    const str = typeof val==='string' && /^\s*[=+@-]/.test(val) ? "'"+val : String(val ?? '');
+    if (/[,"\n\r]/.test(str)) {
       return `"${str.replace(/"/g, '""')}"`;
     }
     return str;
   };
 
-  const sorted = [...transactions].sort((a, b) => b.date.localeCompare(a.date));
+  const sorted = [...transactions].sort(newestFirst);
   const rows = sorted.map((tx) =>
     [
-      tx.date,
-      tx.type,
+      tx.date, tx.dueMonth, tx.time, offsetLabel(tx.utcOffsetMinutes), tx.createdAt, tx.updatedAt,
+      tx.loanId ? 'loan principal ' + (tx.type === 'income' ? 'in' : 'out') : tx.type,
       tx.title,
       tx.category,
       tx.account,
       tx.toAccount || '',
-      tx.type === 'expense' ? -tx.amount : tx.amount,
+      (tx.type === 'expense' ? -tx.amount : tx.amount) / 100,
+      tx.paymentMethod, tx.tags?.join(' '), tx.favourite ? 'Yes' : '',
       tx.notes || '',
       tx.id,
     ]
@@ -289,7 +293,7 @@ export function buildCsvExport(transactions: Transaction[]): string {
   return [headers.join(','), ...rows].join('\n');
 }
 
-export function parseBackupFile(
+function parseRupees(
   rawText: string,
   fileName: string,
   existingTransactions: Transaction[]
@@ -309,6 +313,12 @@ export function parseBackupFile(
   }
 
   const obj = parsed as Record<string, unknown>;
+  if ((obj.app !== undefined && obj.app !== 'Finora' && obj.app !== 'Ledger 237') ||
+      (obj.version!==undefined && (!Number.isInteger(obj.version) || Number(obj.version)<1 || Number(obj.version)>CURRENT_SCHEMA_VERSION))) {
+    return { ok: false, error: 'Unsupported backup format or version.' };
+  }
+  if(obj.settings!==undefined && (!obj.settings || typeof obj.settings!=='object' || Array.isArray(obj.settings)))
+    return {ok:false,error:'Invalid backup settings.'};
   const rawTxList = Array.isArray(obj.transactions) ? obj.transactions : null;
 
   if (!rawTxList) {
@@ -326,7 +336,8 @@ export function parseBackupFile(
     const e = entry as Record<string, unknown>;
     const type: TransactionType | null =
       e.type === 'income' || e.type === 'expense' || e.type === 'transfer' ? e.type : null;
-    const amount = typeof e.amount === 'number' ? e.amount : Number(e.amount);
+    const amount = typeof e.amount === 'number' ? e.amount :
+      typeof e.amount === 'string' && /^\d+(\.\d+)?$/.test(e.amount.trim()) ? Number(e.amount) : NaN;
     const title = typeof e.title === 'string' ? e.title.trim() : '';
     const date = typeof e.date === 'string' ? e.date.slice(0, 10) : '';
 
@@ -334,10 +345,27 @@ export function parseBackupFile(
       continue;
     }
 
+    if (!validDate(date) || !validTime(e.time,e.utcOffsetMinutes)) {
+      return {ok:false,error:'Invalid transaction date, time or time zone offset. No changes made.'};
+    }
+    if ([e.loanId,e.commitmentId].some(id=>id!==undefined && (typeof id!=='string' || !id.trim()))) {
+      return {ok:false,error:'Invalid payment link.'};
+    }
+    if (e.dueMonth!==undefined && (!validMonth(e.dueMonth)||!e.commitmentId)) {
+      return {ok:false,error:'Invalid payment period.'};
+    }
     normalizedTx.push({
+      dueMonth:e.dueMonth as string|undefined,
+      time:e.time as string | undefined,
+      utcOffsetMinutes:e.utcOffsetMinutes as number | undefined,
       id: typeof e.id === 'string' && e.id.trim() ? e.id.trim() : generateId('tx'),
       type,
-      amount: Math.round(amount * 100) / 100,
+      amount,
+      paymentMethod: typeof e.paymentMethod === 'string' ? e.paymentMethod.trim() || undefined : undefined,
+      tags: Array.isArray(e.tags) ? sanitizeStringArray(e.tags, []) : undefined,
+      favourite: e.favourite === true || undefined,
+      loanId: typeof e.loanId === 'string' && e.loanId ? e.loanId : undefined,
+      commitmentId: typeof e.commitmentId === 'string' && e.commitmentId ? e.commitmentId : undefined,
       title,
       category:
         typeof e.category === 'string' && e.category.trim()
@@ -357,10 +385,10 @@ export function parseBackupFile(
     });
   }
 
-  if (normalizedTx.length === 0 && rawTxList.length > 0) {
+  if (normalizedTx.length !== rawTxList.length || !normalizedTx.every(isValidTransaction)) {
     return {
       ok: false,
-      error: 'No valid transaction records could be read from this file.',
+      error: 'Invalid transaction in backup. No records were imported.',
     };
   }
 
@@ -370,6 +398,14 @@ export function parseBackupFile(
   const normalizedCommitments: RecurringCommitment[] = Array.isArray(obj.commitments)
     ? obj.commitments.filter(isValidCommitment)
     : [];
+
+  const unique = (rows: { id: string }[]) => new Set(rows.map(row => row.id)).size === rows.length;
+  if ((obj.loans !== undefined && (!Array.isArray(obj.loans) || normalizedLoans.length !== obj.loans.length)) ||
+      (obj.commitments !== undefined && (!Array.isArray(obj.commitments) || normalizedCommitments.length !== obj.commitments.length)) ||
+      !unique(normalizedTx) || !unique(normalizedLoans) || !unique(normalizedCommitments) ||
+      normalizedTx.some(tx => tx.type === 'transfer' && (!tx.toAccount || tx.account === tx.toAccount))) {
+    return { ok: false, error: 'Backup contains invalid records or duplicate IDs. No changes made.' };
+  }
 
   const existingIds = new Set(existingTransactions.map((t) => t.id));
   let duplicateCount = 0;
@@ -381,9 +417,11 @@ export function parseBackupFile(
 
   for (const tx of normalizedTx) {
     if (existingIds.has(tx.id)) duplicateCount++;
-    if (tx.type === 'income') incomeTotal += tx.amount;
-    else if (tx.type === 'expense') expenseTotal += tx.amount;
-    else transferTotal += tx.amount;
+    if (!tx.loanId) {
+      if (tx.type === 'income') incomeTotal += paise(tx.amount);
+      else if (tx.type === 'expense') expenseTotal += paise(tx.amount);
+      else transferTotal += paise(tx.amount);
+    }
     if (!minDate || tx.date < minDate) minDate = tx.date;
     if (!maxDate || tx.date > maxDate) maxDate = tx.date;
   }
@@ -391,7 +429,24 @@ export function parseBackupFile(
   let parsedSettings: Partial<LedgerSettings> | null = null;
   if (obj.settings && typeof obj.settings === 'object') {
     const s = obj.settings as Record<string, unknown>;
+    for(const list of [s.accounts,s.incomeCategories,s.expenseCategories]){
+      if(list!==undefined && (!Array.isArray(list) || list.some(name=>typeof name!=='string' || !name.trim())))
+        return {ok:false,error:'Invalid account or category list.'};
+    }
+    const balances = s.openingBalances ?? {};
+    if (typeof balances !== 'object' || Array.isArray(balances) ||
+        Object.values(balances).some(v => typeof v !== 'number' || !Number.isFinite(v))) {
+      return {ok:false, error:'Invalid opening balances.'};
+    }
+    let plan;
+    try {
+      plan = s.plan === undefined ? undefined : readPlan(s.plan as NonNullable<LedgerSettings['plan']>,sanitizeStringArray(s.accounts,DEFAULT_ACCOUNTS));
+    } catch {
+      return {ok:false,error:'Invalid budgets, goals or credit card settings in this backup.'};
+    }
     parsedSettings = {
+      plan,
+      openingBalances: Object.fromEntries(Object.entries(balances).map(([k,v]) => [k,paise(v)])),
       incomeCategories: Array.isArray(s.incomeCategories)
         ? sanitizeStringArray(s.incomeCategories, DEFAULT_INCOME_CATEGORIES)
         : undefined,
@@ -411,6 +466,8 @@ export function parseBackupFile(
       fileName,
       exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : null,
       transactions: normalizedTx,
+      includesLoans: Array.isArray(obj.loans),
+      includesCommitments: Array.isArray(obj.commitments),
       loans: normalizedLoans,
       commitments: normalizedCommitments,
       settings: parsedSettings,
@@ -422,4 +479,44 @@ export function parseBackupFile(
       dateRange: minDate && maxDate ? { min: minDate, max: maxDate } : null,
     },
   };
+}
+
+export function parseBackupFile(...args: Parameters<typeof parseRupees>): ReturnType<typeof parseRupees> {
+  try {
+    const result = parseRupees(...args);
+    if (!result.ok) return result;
+    const preview = convertMoney(result.preview, paise);
+    const months = new Set<string>();
+    for (const tx of preview.transactions) {
+      if (tx.commitmentId) {
+        const key = JSON.stringify([tx.commitmentId,period(tx)]);
+        if (months.has(key)) return {ok:false,error:'Duplicate payment for the same due month.'};
+        months.add(key);
+      }
+      if ((tx.loanId && tx.commitmentId) || ((tx.loanId || tx.commitmentId) && tx.type === 'transfer')) {
+        return {ok:false,error:'Invalid linked transaction.'};
+      }
+    }
+    for(const c of preview.commitments) {
+      if(preview.transactions.some(t=>t.commitmentId===c.id &&
+        (t.type!==(c.kind==='salary'?'income':'expense') || (c.firstDueMonth && period(t)<c.firstDueMonth)))) {
+        return {ok:false,error:'Recurring payment conflicts with its schedule.'};
+      }
+      if((c.openingPaid!==undefined && !c.startMonth) || (c.startMonth!==undefined && !schedule(c,preview.transactions)))
+        return {ok:false,error:'EMI dates or paid counts conflict with payment history.'};
+    }
+    for (const loan of preview.loans) {
+      const linked=preview.transactions.filter(t=>t.loanId===loan.id);
+      if(linked.some(t=>t.type!==(loan.direction==='taken'?'expense':'income'))) {
+        return {ok:false,error:'Loan payment direction does not match the loan.'};
+      }
+      const paid = linked.reduce((sum,t) => sum+t.amount,0);
+      if (paid > loan.settledAmount || loan.settledAmount > loan.totalAmount) {
+        return {ok:false,error:'Loan payments do not match the settlement amount.'};
+      }
+    }
+    return {ok:true,preview};
+  } catch {
+    return {ok:false,error:'Invalid amount. Use at most two decimal places.'};
+  }
 }

@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright-core';
+import { preview } from 'vite';
+
+const server=await preview({preview:{host:'127.0.0.1',port:4178}});
+let browser;
+try {
+  browser=await chromium.launch({channel:'chrome'});
+  const page=await browser.newPage({viewport:{width:360,height:740},isMobile:true,hasTouch:true});
+  const cdp=await page.context().newCDPSession(page);
+  const zone=timezoneId=>cdp.send('Emulation.setTimezoneOverride',{timezoneId});
+  await zone('Asia/Kolkata');
+  page.setDefaultTimeout(8000);
+  await page.route('https://fonts.googleapis.com/**',route=>route.abort());
+  await page.clock.setFixedTime(new Date('2026-12-31T18:29:00Z'));
+  await page.goto(server.resolvedUrls.local[0]);
+  const click=name=>page.getByRole('button',{name,exact:true}).click();
+  await click('+ Expense');
+  const date=page.locator('#tx-date'), time=page.locator('#tx-time');
+  assert.equal(await date.inputValue(),'2026-12-31');
+  assert.equal(await time.inputValue(),'23:59');
+  await page.clock.setFixedTime(new Date('2026-12-31T18:31:00Z'));
+  await page.waitForFunction(()=>document.querySelector('#tx-date').value==='2027-01-01');
+  assert.equal(await time.inputValue(),'00:01');
+  await page.locator('#tx-amount').fill('10');
+  await page.locator('#tx-title').fill('Midnight');
+  await click('Save expense');
+  await page.getByText('Transaction added').waitFor();
+  await zone('America/New_York');
+  await page.reload();
+  await click('Ledger');
+  await page.getByLabel('Select month').selectOption('2027-01');
+  await page.getByText('12:01 AM',{exact:true}).waitFor();
+  await page.getByText('UTC+05:30').waitFor();
+  await click('Edit Midnight');
+  assert.equal(await time.inputValue(),'00:01');
+  await date.fill('2026-03-08');
+  await time.fill('02:30');
+  await click('Save changes');
+  await page.getByText(/does not exist/).waitFor();
+  await date.fill('2026-07-12');
+  await time.fill('14:00');
+  await page.getByText('UTC-04:00',{exact:true}).waitFor();
+  await click('Save changes');
+  await page.getByText('Transaction updated').waitFor();
+  await page.getByLabel('Select month').selectOption('2026-07');
+  assert.equal(await page.locator('time').getAttribute('datetime'),'2026-07-12T14:00-04:00');
+  console.log('Midnight, travel, daylight saving gap and backdating passed.');
+} finally {
+  await browser?.close();
+  server.httpServer.close();
+}

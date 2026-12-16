@@ -12,7 +12,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <title>Finora — Personal Finance</title>
     <link rel="icon" type="image/svg+xml" href="%BASE_URL%finora-icon.svg" />
-    <link rel="apple-touch-icon" href="%BASE_URL%finora-icon.svg" />
+    <link rel="apple-touch-icon" href="%BASE_URL%finora-192.png" />
     <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -22,7 +22,10 @@
     />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div style="display:grid;place-content:center;justify-items:center;min-height:100dvh;background:#f7f6f4;color:#591d0e">
+      <img src="%BASE_URL%finora-192.png" width="88" height="88" alt="" />
+      <h1 style="font:600 30px Georgia,serif">Finora</h1>
+    </div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

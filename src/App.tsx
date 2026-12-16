@@ -1,6 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
+import {exportText,logBackup,type BackupKind} from './utils/backup';
+import {usePush} from './usePush';
+import {currentRecord} from './utils/database';
+import {useReminders} from './useReminders';
+import type {Notice} from './utils/reminders';
+import {NotificationCentre,ReminderBanners} from './components/NotificationCentre';
+import {dueKey,recordPayment,schedule,type PaymentRequest,type PaymentInput} from './utils/payments';
+import {DeviceSettings,PinScreen,useScreenLock} from './components/Device';
+import {seal} from './utils/protection';
+import {applyUpdate,usePwa} from './pwa';
+import {setAmountsHidden} from './types/finance';
+import type {Draft, Entry} from './utils/entries';
+import {useLedger, type Session} from './useLedger';
+import {openDatabase, recover} from './utils/database';
+import {removeEntry, renameAccount} from './utils/ledger';
+import { useEffect, useState } from 'react';
 import { Check, X } from 'lucide-react';
-import { DueItem, DueReminderModal } from './components/DueReminderModal';
+import { DueReminderModal } from './components/DueReminderModal';
 import { Header } from './components/Header';
 import { InsightsView } from './components/InsightsView';
 import { OverviewView } from './components/OverviewView';
@@ -9,7 +24,6 @@ import { TransactionModal } from './components/TransactionModal';
 import { TransactionsView } from './components/TransactionsView';
 import {
   ActiveView,
-  getCurrentYearMonth,
   getTodayIso,
   ImportPreview,
   LedgerSettings,
@@ -17,58 +31,76 @@ import {
   LoanRecord,
   RecurringCommitment,
   Transaction,
-  TransactionType,
 } from './types/finance';
 import {
   buildCsvExport,
   buildJsonBackup,
+  parseBackupFile,
   generateId,
-  loadLedgerState,
-  saveLedgerState,
   triggerFileDownload,
 } from './utils/storage';
 
-const REMINDER_ACK_KEY = 'ledger237_reminder_ack_v1';
 
 interface ToastState {
   message: string;
   tone: 'neutral' | 'success';
 }
 
-function loadTodayUnpaidIds(todayIso: string): Record<string, string> {
-  try {
-    const raw = window.localStorage.getItem(REMINDER_ACK_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, string>;
-    const clean: Record<string, string> = {};
-    for (const [k, v] of Object.entries(parsed)) {
-      if (v === todayIso) clean[k] = v;
-    }
-    return clean;
-  } catch {
-    return {};
-  }
+export default function App() {
+  const [session, setSession] = useState<Session>();
+  const [error,setError] = useState('');
+  useEffect(() => {
+    openDatabase().then(setSession).catch(err => setError(err?.message || 'Browser storage is unavailable.'));
+  }, []);
+  if (error) return <main role="alert" className="p-6">{error} Keep your browser data intact and retry after checking storage access.</main>;
+  if (!session) return <main className="min-h-dvh grid place-content-center justify-items-center gap-4">
+    <img width="88" height="88" src={import.meta.env.BASE_URL+'finora-192.png'} alt=""/>
+    <h1 className="text-3xl font-display font-semibold">Finora</h1>
+  </main>;
+  return <Ledger session={session} />;
 }
 
-export default function App() {
-  const [ledger, setLedger] = useState<LedgerState>(() => loadLedgerState());
-  const [activeView, setActiveView] = useState<ActiveView>('overview');
+function Ledger({session}: {session: Session}) {
+  const {restore,revision,ledger,setLedger,status,history,retry,erase} = useLedger(session);
+  const saveFailed = status === 'failed' || status === 'conflict';
+  const [undo, setUndo] = useState<{before:LedgerState,after:LedgerState,label:string}>();
+  const centre=useReminders(ledger);
+  const app=usePwa();
+  const pushSettings=usePush(session.db,ledger,centre,app.ready,app.online,status==="saved");
+  const lock=useScreenLock();
+  const [hidden,setHidden]=useState(()=>{
+    const value=localStorage.getItem('finora-hide')==='1';
+    setAmountsHidden(value);
+    return value;
+  });
+  const [activeView, setActiveView] = useState<ActiveView>(()=>location.hash==="#reminders"?"notifications":window.history.state?.finora ?? 'overview');
+  function navigate(view:ActiveView) {
+    if (view===activeView) return;
+    window.history.pushState({finora:view},'');
+    setLedgerDay('');
+    setActiveView(view);
+    window.scrollTo(0,0);
+  }
+  useEffect(()=>{
+    window.history.replaceState({finora:activeView},'',location.hash==='#reminders'?location.pathname+location.search:location.href);
+    function back(e:PopStateEvent) {
+      setModalOpen(false);
+      setEditingTx(null);
+      if(e.state?.finora!=='transactions') setLedgerDay('');
+      setActiveView(e.state?.finora ?? 'overview');
+      if(!e.state?.entry && !document.querySelector('dialog[open]')) window.scrollTo(0,0);
+    }
+    window.addEventListener('popstate',back);
+    return ()=>window.removeEventListener('popstate',back);
+  },[]);
+  function openEntry() {
+    window.history.pushState({finora:activeView,entry:true},'');
+    setModalOpen(true);
+  }
+  const [ledgerDay,setLedgerDay] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
-
-  const todayIso = getTodayIso();
-  const currentMonth = getCurrentYearMonth();
-  const todayDay = new Date().getDate();
-
-  const [unpaidAckMap, setUnpaidAckMap] = useState<Record<string, string>>(() =>
-    loadTodayUnpaidIds(todayIso)
-  );
-  const [sessionSnoozedIds, setSessionSnoozedIds] = useState<Set<string>>(() => new Set());
-
-  useEffect(() => {
-    saveLedgerState(ledger);
-  }, [ledger]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -78,6 +110,7 @@ export default function App() {
       const theme = ledger.settings.theme;
       const isDark = theme === 'dark' || (theme === 'system' && media.matches);
       root.classList.toggle('dark', isDark);
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content',isDark?'#221916':'#FFFFFF');
     };
 
     applyTheme();
@@ -85,17 +118,11 @@ export default function App() {
     return () => media.removeEventListener('change', applyTheme);
   }, [ledger.settings.theme]);
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(REMINDER_ACK_KEY, JSON.stringify(unpaidAckMap));
-    } catch {
-      // Ignore storage errors
-    }
-  }, [unpaidAckMap]);
+
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 3200);
+    const timer = window.setTimeout(() => setToast(null), 8000);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -103,60 +130,43 @@ export default function App() {
     setToast({ message, tone });
   };
 
-  // Compute due EMI / Salary / Bill / Loan items whose date has arrived
-  const dueReminders = useMemo<DueItem[]>(() => {
-    const list: DueItem[] = [];
+  const [manual,setManual]=useState<PaymentRequest|null>(null);
+  const automatic = activeView==='notifications' || saveFailed || lock.privatePreviews ? undefined :
+    centre.items.find(n=>n.active && n.due && n.date<=centre.today);
 
-    for (const c of ledger.commitments) {
-      if (c.lastLoggedMonth === currentMonth) continue;
-      if (c.kind === 'emi') {
-        const total = c.totalInstallments ?? 1;
-        const paid = c.paidInstallments ?? 0;
-        if (paid >= total) continue;
-      }
-      if (c.dayOfMonth <= todayDay) {
-        const key = `comm:${c.id}`;
-        if (unpaidAckMap[key] !== todayIso && !sessionSnoozedIds.has(key)) {
-          list.push({ kind: 'commitment', item: c });
-        }
-      }
-    }
-
-    for (const l of ledger.loans) {
-      if (l.settledAmount >= l.totalAmount) continue;
-      if (l.expectedDate <= todayIso) {
-        const key = `loan:${l.id}`;
-        if (unpaidAckMap[key] !== todayIso && !sessionSnoozedIds.has(key)) {
-          list.push({ kind: 'loan', item: l });
-        }
-      }
-    }
-
-    return list;
-  }, [ledger.commitments, ledger.loans, currentMonth, todayDay, todayIso, unpaidAckMap, sessionSnoozedIds]);
-
-  const handleOpenAddModal = () => {
+  const [draft,setDraft] = useState<Draft>({});
+  const openDraft = (next:Draft) => {
+    setDraft(next);
     setEditingTx(null);
-    setModalOpen(true);
+    openEntry();
+  };
+  useEffect(()=>{
+    if(lock.locked) return;
+    const url=new URL(window.location.href);
+    const type=url.searchParams.get('entry');
+    if(type!=='expense' && type!=='income' && type!=='transfer') return;
+    url.searchParams.delete('entry');
+    window.history.replaceState(window.history.state,'',url);
+    openDraft({type});
+  },[lock.locked]);
+  const handleOpenAddModal = () => {
+    setDraft(activeView === 'transactions' && ledgerDay ? {date:ledgerDay} : {});
+    setEditingTx(null);
+    openEntry();
   };
 
   const handleOpenEditModal = (tx: Transaction) => {
+    setDraft({});
     setEditingTx(tx);
-    setModalOpen(true);
+    openEntry();
   };
 
-  const handleSaveTransaction = (payload: {
-    id?: string;
-    type: TransactionType;
-    amount: number;
-    title: string;
-    category: string;
-    account: string;
-    toAccount?: string;
-    date: string;
-    notes?: string;
-  }) => {
+  const handleSaveTransaction = (payload: Entry) => {
     const now = new Date().toISOString();
+    if (!payload.id) {
+      const daily=centre.items.find(n=>n.kind==='entry' && n.active);
+      if(daily && payload.date===centre.today) centre.mark(daily,'Entry added');
+    }
     if (payload.id) {
       setLedger((prev) => ({
         ...prev,
@@ -164,14 +174,8 @@ export default function App() {
           tx.id === payload.id
             ? {
                 ...tx,
-                type: payload.type,
-                amount: payload.amount,
-                title: payload.title,
-                category: payload.category,
-                account: payload.account,
-                toAccount: payload.toAccount,
-                date: payload.date,
-                notes: payload.notes,
+                ...payload,
+                id: tx.id,
                 updatedAt: now,
               }
             : tx
@@ -180,15 +184,8 @@ export default function App() {
       showToast('Transaction updated');
     } else {
       const created: Transaction = {
+        ...payload,
         id: generateId('tx'),
-        type: payload.type,
-        amount: payload.amount,
-        title: payload.title,
-        category: payload.category,
-        account: payload.account,
-        toAccount: payload.toAccount,
-        date: payload.date,
-        notes: payload.notes,
         createdAt: now,
         updatedAt: now,
       };
@@ -196,15 +193,14 @@ export default function App() {
         ...prev,
         transactions: [created, ...prev.transactions],
       }));
-      showToast('Saved to browser storage');
+      showToast('Transaction added');
     }
   };
 
   const handleDeleteTransaction = (id: string) => {
-    setLedger((prev) => ({
-      ...prev,
-      transactions: prev.transactions.filter((tx) => tx.id !== id),
-    }));
+    const after = removeEntry(ledger,id);
+    setUndo({before:ledger,after,label:'Transaction'});
+    setLedger(after);
     showToast('Transaction removed', 'neutral');
   };
 
@@ -232,73 +228,18 @@ export default function App() {
     showToast('Loan record saved');
   };
 
-  const handleSettleLoanAmount = (
-    loanId: string,
-    deltaAmount: number,
-    alsoLogTransaction: boolean
-  ) => {
-    const target = ledger.loans.find((l) => l.id === loanId);
-    if (!target) return;
-
-    const remaining = Math.max(0, target.totalAmount - target.settledAmount);
-    const applied = Math.min(remaining, deltaAmount);
-    if (applied <= 0) return;
-
-    const now = new Date().toISOString();
-    const newTx: Transaction | null = alsoLogTransaction
-      ? {
-          id: generateId('tx'),
-          type: target.direction === 'taken' ? 'expense' : 'income',
-          amount: applied,
-          title:
-            target.direction === 'taken'
-              ? `Loan Repayment to ${target.person}`
-              : `Loan Received from ${target.person}`,
-          category:
-            target.direction === 'taken'
-              ? ledger.settings.expenseCategories.includes('EMI & Loan')
-                ? 'EMI & Loan'
-                : ledger.settings.expenseCategories[0] ?? 'Other Expense'
-              : ledger.settings.incomeCategories[0] ?? 'Other Income',
-          account: ledger.settings.accounts[0] ?? 'Bank Account',
-          date: getTodayIso(),
-          notes: target.notes,
-          createdAt: now,
-          updatedAt: now,
-        }
-      : null;
-
-    setLedger((prev) => ({
-      ...prev,
-      loans: prev.loans.map((l) =>
-        l.id === loanId
-          ? {
-              ...l,
-              settledAmount: Math.min(l.totalAmount, l.settledAmount + applied),
-            }
-          : l
-      ),
-      transactions: newTx ? [newTx, ...prev.transactions] : prev.transactions,
-    }));
-
-    showToast(
-      alsoLogTransaction
-        ? 'Loan updated and logged to transactions'
-        : 'Loan progress updated'
-    );
-  };
-
   const handleDeleteLoan = (loanId: string) => {
-    setLedger((prev) => ({
-      ...prev,
-      loans: prev.loans.filter((l) => l.id !== loanId),
-    }));
+    if(!window.confirm('Remove this loan and its outstanding balance? Any past payments will remain in the ledger.')) return;
+    const after={...ledger,loans:ledger.loans.filter(l=>l.id!==loanId)};
+    setUndo({before:ledger,after,label:'Loan'});
+    setLedger(after);
     showToast('Loan record removed', 'neutral');
   };
 
   const handleAddCommitment = (item: Omit<RecurringCommitment, 'id' | 'createdAt'>) => {
     const created: RecurringCommitment = {
       ...item,
+      firstDueMonth:item.kind==='emi'?undefined:getTodayIso().slice(0,7),
       id: generateId('comm'),
       createdAt: new Date().toISOString(),
     };
@@ -309,95 +250,62 @@ export default function App() {
     showToast('Recurring entry saved');
   };
 
-  const handleLogCommitmentToLedger = (commitment: RecurringCommitment) => {
-    const curMonth = getCurrentYearMonth();
-    const now = new Date().toISOString();
-    const isSalary = commitment.kind === 'salary';
-
-    const createdTx: Transaction = {
-      id: generateId('tx'),
-      type: isSalary ? 'income' : 'expense',
-      amount: commitment.amount,
-      title: commitment.title,
-      category: commitment.category,
-      account: commitment.account,
-      date: getTodayIso(),
-      notes: commitment.notes,
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    setLedger((prev) => ({
-      ...prev,
-      transactions: [createdTx, ...prev.transactions],
-      commitments: prev.commitments.map((c) => {
-        if (c.id !== commitment.id) return c;
-        const nextPaid =
-          c.kind === 'emi'
-            ? Math.min(c.totalInstallments ?? 999, (c.paidInstallments ?? 0) + 1)
-            : c.paidInstallments;
-        return {
-          ...c,
-          paidInstallments: nextPaid,
-          lastLoggedMonth: curMonth,
-        };
-      }),
-    }));
-
-    showToast(`${commitment.title} logged to transactions`);
-  };
-
   const handleDeleteCommitment = (id: string) => {
-    setLedger((prev) => ({
-      ...prev,
-      commitments: prev.commitments.filter((c) => c.id !== id),
-    }));
+    if(!window.confirm('Remove this schedule and its reminders? Any past payments will remain in the ledger.')) return;
+    const after={...ledger,commitments:ledger.commitments.filter(c=>c.id!==id)};
+    setUndo({before:ledger,after,label:'Schedule'});
+    setLedger(after);
     showToast('Recurring entry removed', 'neutral');
   };
 
   // Due reminder popup actions
-  const handleDuePaid = (due: DueItem) => {
-    if (due.kind === 'commitment') {
-      handleLogCommitmentToLedger(due.item);
-    } else {
-      const remaining = Math.max(0, due.item.totalAmount - due.item.settledAmount);
-      handleSettleLoanAmount(due.item.id, remaining, true);
+  const payment:PaymentRequest|null = manual ?? (automatic?.due ? {due:automatic.due} : null);
+  async function openNotice(n:Notice) {
+    if(n.due && (await currentRecord(session.db).catch(()=>null))?.revision!==revision.current){
+      showToast("Ledger changed or unavailable. Reload before reviewing payments.","neutral");
+      return;
     }
+    if(n.due) {setManual({due:n.due});return;}
+    if(n.kind==='entry') {
+      openDraft({});
+      return;
+    }
+    centre.mark(n,'Reviewed');
+    navigate(n.kind==='backup'?'settings':'insights');
+  }
+  const handleDuePaid = (input:PaymentInput) => {
+    if(!payment) return;
+    const id=generateId('tx');
+    const now=new Date().toISOString();
+    const next=recordPayment(ledger,payment,input,id,now);
+    setManual(null);
+    if(next===ledger) {
+      if(!manual && automatic) centre.mark(automatic);
+      showToast('Payment already recorded or invalid. Check history.','neutral');
+      return;
+    }
+    setLedger(prev=>prev===ledger?next:recordPayment(prev,payment,input,id,now));
+    if(payment.due.kind==='loan' && !payment.edit && next.loans.some(l=>l.id===payment.due.item.id && l.settledAmount<l.totalAmount)) {
+      const reminder=centre.items.find(n=>n.id===dueKey(payment.due));
+      if(reminder) centre.mark(reminder,'Partial payment');
+    }
+    showToast(payment.edit?'Payment corrected':input.progressOnly?'Loan progress updated':'Payment recorded');
   };
 
-  const handleDueUnpaid = (due: DueItem) => {
-    const key = due.kind === 'commitment' ? `comm:${due.item.id}` : `loan:${due.item.id}`;
-    setUnpaidAckMap((prev) => ({ ...prev, [key]: todayIso }));
-    showToast('Marked as unpaid for today', 'neutral');
+  const handleEncrypted = async (password:string)=>{
+    const encrypted=await seal(await exportText(ledger),password);
+    const name='finora-encrypted-'+getTodayIso()+'.json';
+    triggerFileDownload(encrypted,name,'application/json');
+    const logged=logBackup('Download requested','Encrypted');
+    showToast(logged?'Encrypted download requested. Verify the saved file.':'Download requested. History unavailable.');
+    return new File([encrypted],name,{type:'application/json'});
   };
-
-  const handleDueAskLater = (due: DueItem) => {
-    const key = due.kind === 'commitment' ? `comm:${due.item.id}` : `loan:${due.item.id}`;
-    setSessionSnoozedIds((prev) => {
-      const next = new Set(prev);
-      next.add(key);
-      return next;
-    });
-  };
-
-  const handleExportJson = () => {
-    const now = new Date();
-    const dateStamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
-      now.getDate()
-    ).padStart(2, '0')}`;
-    const updatedLedger: LedgerState = {
-      ...ledger,
-      settings: {
-        ...ledger.settings,
-        lastBackupAt: now.toISOString(),
-      },
-    };
-    setLedger(updatedLedger);
-
-    const backup = buildJsonBackup(updatedLedger);
-    const filename = `finora-backup-${dateStamp}.json`;
-    triggerFileDownload(JSON.stringify(backup, null, 2), filename, 'application/json');
-    showToast(`Exported ${filename}`);
+  const handleExportJson = async () => {
+    try {
+      triggerFileDownload(await exportText(ledger),'finora-backup-'+getTodayIso()+'.json','application/json');
+      const logged=logBackup('Download requested','JSON');
+      showToast(logged?'Download requested. Verify the saved file.':'Download requested. History unavailable.');
+    } catch {showToast('Could not prepare the backup. Try again.','neutral');}
   };
 
   const handleExportCsv = () => {
@@ -411,14 +319,28 @@ export default function App() {
     showToast(`Exported ${filename}`);
   };
 
-  const handleApplyImport = (preview: ImportPreview, mode: 'replace' | 'merge') => {
+  function checkedRestore(next:LedgerState,action:'Restored'|'Merged'|'Snapshot restored',kind:BackupKind) {
+    const check=parseBackupFile(JSON.stringify(buildJsonBackup(next)),'restore.json',[]);
+    if(!check.ok){window.alert(check.error);return false;}
+    setUndo(undefined);
+    restore(next,action,kind);
+    return true;
+  }
+  const handleApplyImport = (preview: ImportPreview, mode: 'replace' | 'merge',kind:BackupKind) => {
+    if(status!=='saved') return window.alert('Wait for pending saves or resolve the save error before restoring.');
+    const prev=ledger;
     if (mode === 'replace') {
-      setLedger((prev) => ({
+      if(ledger.transactions.some(t=>(t.loanId && !preview.includesLoans && ledger.loans.some(l=>l.id===t.loanId)) ||
+        (t.commitmentId && !preview.includesCommitments && ledger.commitments.some(c=>c.id===t.commitmentId)))) {
+        window.alert('This backup lacks loan or schedule details needed to replace linked payments. Use Merge or choose a full backup.');
+        return;
+      }
+      if(!checkedRestore({
         ...prev,
         transactions: preview.transactions,
-        loans: preview.loans.length > 0 ? preview.loans : prev.loans,
+        loans: preview.includesLoans ? preview.loans : prev.loans,
         commitments:
-          preview.commitments.length > 0 ? preview.commitments : prev.commitments,
+          preview.includesCommitments ? preview.commitments : prev.commitments,
         settings: {
           ...prev.settings,
           incomeCategories:
@@ -426,12 +348,24 @@ export default function App() {
           expenseCategories:
             preview.settings?.expenseCategories ?? prev.settings.expenseCategories,
           accounts: preview.settings?.accounts ?? prev.settings.accounts,
+          plan: preview.settings?.plan,
+          openingBalances: preview.settings?.openingBalances ?? prev.settings.openingBalances,
+          lastBackupAt: null,
           theme: preview.settings?.theme ?? prev.settings.theme,
         },
-      }));
+      },'Restored',kind)) return;
       showToast(`Restored ${preview.transactions.length} transactions from backup`);
     } else {
-      setLedger((prev) => {
+      const existing = new Set(ledger.transactions.map(t => t.id));
+      const mergedRows=[...ledger.transactions,...preview.transactions.filter(t=>!existing.has(t.id))];
+      const invalidSchedule=preview.commitments.some(c=>c.startMonth && !ledger.commitments.some(old=>old.id===c.id) && !schedule(c,mergedRows));
+      if (invalidSchedule || preview.transactions.some(t => !existing.has(t.id) && (
+        (t.loanId && ledger.loans.some(l => l.id === t.loanId)) ||
+        (t.commitmentId && ledger.commitments.some(c => c.id === t.commitmentId))))) {
+        window.alert('Linked payments conflict with existing loans or schedules. Review both backups and use Replace for a complete restore.');
+        return;
+      }
+      {
         const existingTxIds = new Set(prev.transactions.map((t) => t.id));
         const newTxs = preview.transactions.filter((t) => !existingTxIds.has(t.id));
 
@@ -441,47 +375,81 @@ export default function App() {
         const existingCommIds = new Set(prev.commitments.map((c) => c.id));
         const newComms = preview.commitments.filter((c) => !existingCommIds.has(c.id));
 
-        return {
+        if(!checkedRestore({
           ...prev,
           transactions: [...newTxs, ...prev.transactions],
           loans: [...newLoans, ...prev.loans],
           commitments: [...newComms, ...prev.commitments],
-        };
-      });
+        },'Merged',kind)) return;
+      }
       showToast(`Merged ${preview.newCount} new transactions`);
     }
-    setActiveView('transactions');
+    setLedgerDay('');
+    navigate('transactions');
   };
 
   const handleClearAllData = () => {
-    setLedger((prev) => ({
-      ...prev,
-      transactions: [],
-      loans: [],
-      commitments: [],
-    }));
-    showToast('All browser data cleared', 'neutral');
+    setUndo(undefined);
+    centre.reset();
+    erase({...ledger, transactions:[], loans:[], commitments:[],
+      settings:{...ledger.settings,plan:undefined,openingBalances:{},lastBackupAt:null}});
+    showToast('Ledger reset', 'neutral');
   };
 
   return (
     <div className="min-h-screen flex flex-col overflow-x-hidden bg-[var(--color-paper)] text-[var(--color-madder)]">
+      {saveFailed && (
+        <div role="alert" className="sticky top-0 z-[100] bg-red-900 p-3 text-center text-sm text-white">
+          {status === 'conflict' ? 'Another tab saved newer data. Export your changes, then reload.' : 'Changes are unsaved.'} Export a JSON backup before closing Finora.
+          <button className="ml-3 underline" onClick={handleExportJson}>Export now</button>
+          {status === 'conflict'
+            ? <button className="ml-3 underline" onClick={()=>window.location.reload()}>Reload saved version</button>
+            : <button className="ml-3 underline" onClick={retry}>Retry</button>}
+        </div>
+      )}
+      {lock.locked && <PinScreen lock={lock}/>}
+      {(!app.online || app.worker) && <aside className="bg-salvia-tint text-salvia-ink text-center text-sm py-2 px-3">
+        {!app.online && <span>Offline · Changes stay on this device. </span>}
+        {app.worker && <button className="underline disabled:opacity-60" disabled={status!=='saved'||modalOpen}
+          onClick={()=>{if(confirm('Reload Finora to update? Unsubmitted form changes will be lost.')) applyUpdate();}}>Update available · Reload</button>}
+      </aside>}
       <Header
+        count={centre.items.filter(n=>n.active).length}
+        hidden={hidden}
+        onToggle={()=>{
+          setAmountsHidden(!hidden);
+          setHidden(!hidden);
+          try {localStorage.setItem('finora-hide',hidden?'0':'1');} catch {showToast('Privacy preference applies until reload','neutral');}
+        }}
+        onLock={lock.record?lock.lockNow:undefined}
         activeView={activeView}
-        onNavigate={setActiveView}
+        onNavigate={navigate}
         onOpenAddModal={handleOpenAddModal}
       />
 
-      <main className="flex-1 w-full max-w-[1200px] mx-auto px-4 sm:px-8 pt-6 pb-24 md:py-10">
+      <main className={'flex-1 w-full max-w-[1200px] mx-auto px-4 sm:px-8 pt-6 lg:py-10 '+(toast && status==='saved'
+        ? 'pb-[calc(13rem+env(safe-area-inset-bottom))]' : 'pb-[calc(6rem+env(safe-area-inset-bottom))]')}>
+        {centre.failed && <p role="alert">Reminder settings could not be saved on this device.</p>}
+        {activeView==='notifications' && <NotificationCentre centre={centre} transactions={ledger.transactions} open={openNotice} pushSettings={pushSettings}/>}
+        {activeView==='overview' && (lock.privatePreviews ?
+          centre.items.some(item=>item.active) && <button className="mb-4 w-full text-left p-3 rounded-xl border border-hairline bg-surface text-sm"
+            onClick={()=>navigate('notifications')}>You have reminders · Review privately</button> :
+          <ReminderBanners centre={centre} open={openNotice}/>)}
         {activeView === 'overview' && (
           <OverviewView
+            onDraft={openDraft}
             transactions={ledger.transactions}
+            today={centre.today}
             onOpenAddModal={handleOpenAddModal}
-            onNavigate={setActiveView}
+            onNavigate={navigate}
           />
         )}
 
         {activeView === 'transactions' && (
           <TransactionsView
+            day={ledgerDay} setDay={setLedgerDay}
+            openingBalances={ledger.settings.openingBalances}
+            onDraft={openDraft}
             transactions={ledger.transactions}
             onOpenAddModal={handleOpenAddModal}
             onEditTransaction={handleOpenEditModal}
@@ -491,26 +459,50 @@ export default function App() {
 
         {activeView === 'insights' && (
           <InsightsView
+            onPlan={plan=>handleUpdateSettings({plan})}
             transactions={ledger.transactions}
             loans={ledger.loans}
             commitments={ledger.commitments}
             settings={ledger.settings}
             onAddLoan={handleAddLoan}
-            onSettleLoanAmount={handleSettleLoanAmount}
+            onPayment={setManual}
+            onReverse={handleDeleteTransaction}
+            onStart={(id,startMonth)=>setLedger(prev=>({...prev,commitments:prev.commitments.map(c=>{
+              if(c.id!==id) return c;
+              const updated={...c,startMonth};
+              const plan=schedule(updated,prev.transactions);
+              return plan?{...updated,openingPaid:plan.opening}:c;
+            })}))}
             onDeleteLoan={handleDeleteLoan}
             onAddCommitment={handleAddCommitment}
-            onLogCommitmentToLedger={handleLogCommitmentToLedger}
             onDeleteCommitment={handleDeleteCommitment}
-            onQuickAddTransaction={handleSaveTransaction}
           />
         )}
 
         {activeView === 'settings' && (
           <SettingsView
+            device={<DeviceSettings lock={lock}/>}
+            onEncrypted={handleEncrypted}
+            isCurrent={async()=>{
+              const saved=await currentRecord(session.db);
+              return status==='saved' && saved.revision===revision.current && JSON.stringify(saved.state)===JSON.stringify(ledger);
+            }}
             transactions={ledger.transactions}
             loans={ledger.loans}
             commitments={ledger.commitments}
             settings={ledger.settings}
+            history={history}
+            onRestore={async revision => {
+              if(status!=='saved') return window.alert('Resolve pending changes first.');
+              if (!window.confirm('Restore this local version? Your current version will be retained in recovery history.')) return;
+              try {
+                const prior = await recover(session.db,revision);
+                if (!prior) throw new Error();
+                if(!checkedRestore({...prior,settings:{...prior.settings,lastBackupAt:null}},'Snapshot restored','Local')) return;
+                showToast('Local version restored');
+              } catch { window.alert('Version unavailable. Reload and try again.'); }
+            }}
+            onRename={(oldName,name) => setLedger(prev => renameAccount(prev,oldName,name))}
             onUpdateSettings={handleUpdateSettings}
             onExportJson={handleExportJson}
             onExportCsv={handleExportCsv}
@@ -541,7 +533,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveView('settings')}
+              onClick={() => navigate('settings')}
               className="hover:text-[var(--color-madder)] hover:underline transition-colors"
             >
               Settings & Backup
@@ -550,42 +542,51 @@ export default function App() {
         </div>
       </footer>
 
-      <TransactionModal
-        isOpen={modalOpen}
+      {modalOpen && <TransactionModal
+        draft={draft}
+        transactions={ledger.transactions}
         editingTransaction={editingTx}
         settings={ledger.settings}
         onClose={() => {
           setModalOpen(false);
           setEditingTx(null);
+          if(window.history.state?.entry) window.history.back();
         }}
         onSave={handleSaveTransaction}
-      />
+      />}
 
       {/* Due EMI / Loan Reminder Popup */}
-      {!modalOpen && (
+      {payment && !modalOpen && !lock.locked && (manual || !(undo?.after === ledger && toast)) && (
         <DueReminderModal
-          dueItems={dueReminders}
+          key={dueKey(payment.due)+(payment.edit?.id??'')}
+          accounts={ledger.settings.accounts}
+          request={payment}
+          automatic={!manual}
           onPaid={handleDuePaid}
-          onUnpaid={handleDueUnpaid}
-          onAskLater={handleDueAskLater}
+          onUnpaid={()=>automatic && centre.mark(automatic,'Unpaid')}
+          onSnooze={until=>automatic && centre.mark(automatic,'Snoozed',until)}
+          onClose={()=>manual?setManual(null):automatic && centre.mark(automatic,'Snoozed',Date.now()+3600000)}
         />
       )}
 
-      {toast && (
+      {toast && status === 'saved' && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-20 md:bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-50 sm:max-w-sm bg-[var(--color-accent)] text-white px-4 py-3 rounded-lg sm:rounded-md shadow-lg flex items-center gap-3 text-sm"
+          className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] lg:bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-50 sm:max-w-sm bg-[var(--color-accent)] text-white px-4 py-3 rounded-lg sm:rounded-md shadow-lg flex items-center gap-3 text-sm"
         >
           {toast.tone === 'success' && (
             <Check className="w-4 h-4 text-[var(--color-salvia)] shrink-0" aria-hidden="true" />
           )}
           <span className="flex-1">{toast.message}</span>
+          {undo?.after === ledger && <button className="underline" onClick={() => {
+            setLedger(undo.before); setUndo(undefined); showToast(undo.label+' restored');
+          }}>Undo</button>}
           <button
             type="button"
             onClick={() => setToast(null)}
             aria-label="Dismiss notification"
-            className="text-white/75 hover:text-white min-w-[32px] min-h-[32px] flex items-center justify-center"
+            className="text-white/75 hover:text-white min-w-11 min-h-11 flex items-center justify-center"
           >
             <X className="w-4 h-4" />
           </button>

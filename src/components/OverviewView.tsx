@@ -1,3 +1,4 @@
+import type {Draft} from '../utils/entries';
 import { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
@@ -19,6 +20,8 @@ type ChartScope = 'this_month' | 'other_month' | 'past_3' | 'all_time';
 
 interface OverviewViewProps {
   transactions: Transaction[];
+  today:string;
+  onDraft: (draft:Draft)=>void;
   onOpenAddModal: () => void;
   onNavigate: (view: ActiveView) => void;
 }
@@ -30,10 +33,27 @@ function getDaysInMonth(yearMonth: string): number {
 }
 
 export function OverviewView({
-  transactions,
+  transactions: ledgerRows,
+  today,
+  onDraft,
   onOpenAddModal,
   onNavigate,
 }: OverviewViewProps) {
+  const transactions=useMemo(()=>ledgerRows.filter(t=>!t.loanId && t.date<=today),[ledgerRows,today]);
+  const favourites = ledgerRows.filter(t=>t.favourite && !t.loanId && !t.commitmentId);
+  const shortcuts = <section aria-label="Quick entry" className="space-y-3">
+    <div className="grid grid-cols-2 gap-3">
+      <button className="rounded-xl bg-carmine-tint text-carmine font-semibold py-3" onClick={()=>onDraft({type:'expense'})}>+ Expense</button>
+      <button className="rounded-xl bg-salvia-tint text-salvia-ink font-semibold py-3" onClick={()=>onDraft({type:'income'})}>+ Income</button>
+    </div>
+    {favourites.length>0 && <div className="flex gap-2 overflow-x-auto pb-1">
+      {favourites.map(t=><button key={t.id} aria-label={'Repeat favourite '+t.title} onClick={()=>onDraft({copy:t})}
+        className="shrink-0 max-w-52 rounded-xl bg-surface border border-hairline text-left py-2 px-3">
+        <span className="block truncate text-sm font-semibold">★ {t.title}</span>
+        <span className="block truncate text-xs text-ink-muted">{formatINR(t.amount,t.type)} · {t.account}</span>
+      </button>)}
+    </div>}
+  </section>;
   const currentMonth = getCurrentYearMonth();
 
   const availableMonths = useMemo(() => {
@@ -60,7 +80,7 @@ export function OverviewView({
       list.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
     }
     return new Set(list);
-  }, []);
+  }, [currentMonth]);
 
   const scopedTransactions = useMemo(() => {
     if (scope === 'this_month') {
@@ -172,19 +192,16 @@ export function OverviewView({
   }, [scope, scopedTransactions, past3MonthsSet]);
 
   const singleMonthStats = useMemo(() => {
-    let maxDaily = 5000;
-    let maxAbsNet = 5000;
-    for (const d of dailySeries) {
-      if (d.income > maxDaily) maxDaily = d.income;
-      if (d.expense > maxDaily) maxDaily = d.expense;
-      if (Math.abs(d.runningNet) > maxAbsNet) maxAbsNet = Math.abs(d.runningNet);
-    }
-    const maxScale = Math.max(maxDaily, maxAbsNet) * 1.15;
-    return { maxScale };
+    const signed=dailySeries.some(d=>d.runningNet<0);
+    const peak=Math.max(100,...dailySeries.map(d=>Math.max(d.income,d.expense,Math.abs(d.runningNet))));
+    // A negative running balance needs a visible range below the common bar baseline.
+    const maxScale=peak*1.15*(signed?2:1);
+    const zero=signed?112:198;
+    return {maxScale,zero,signed};
   }, [dailySeries]);
 
   const multiMonthMax = useMemo(() => {
-    let maxVal = 10000;
+    let maxVal = 100;
     for (const m of monthlySeries) {
       if (m.income > maxVal) maxVal = m.income;
       if (m.expense > maxVal) maxVal = m.expense;
@@ -240,9 +257,10 @@ export function OverviewView({
       ? 'Past 3 Months'
       : 'All Time';
 
-  if (transactions.length === 0) {
+  if (ledgerRows.length === 0) {
     return (
-      <section className="py-8 sm:py-12">
+      <section className="space-y-4 py-4">
+        {shortcuts}
         <div className="bg-[var(--color-surface)] border border-[var(--color-hairline)] rounded-xl sm:rounded-lg p-8 sm:p-14 text-center max-w-2xl mx-auto">
           <div className="flex items-center justify-center gap-2 mb-6" aria-hidden="true">
             <span className="w-5 h-5 bg-[var(--color-carmine)]" />
@@ -288,15 +306,16 @@ export function OverviewView({
         </h1>
         <p className="mt-1 text-xs sm:text-sm text-[var(--color-madder-muted)]">
           {scopeTitle} · {scopedTransactions.length}{' '}
-          {scopedTransactions.length === 1 ? 'entry' : 'entries'}
+          {scopedTransactions.length === 1 ? 'entry' : 'entries'} through today
         </p>
       </div>
 
+      {shortcuts}
       {/* 2x2 Mobile / 4-Column Desktop KPI Strip */}
       <section aria-label="Key metrics" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-[var(--color-surface)] border border-[var(--color-hairline)] rounded-xl sm:rounded-lg p-4 sm:p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[var(--color-madder-muted)]">Net Balance</span>
+            <span className="text-xs font-medium text-[var(--color-madder-muted)]">Net savings</span>
             <span className="w-2.5 h-2.5 bg-[var(--color-madder)] shrink-0" aria-hidden="true" />
           </div>
           <p className="mt-2.5 font-mono tabular-nums text-lg sm:text-2xl font-semibold text-[var(--color-madder)] truncate">
@@ -363,7 +382,7 @@ export function OverviewView({
                   </h2>
                   <p className="text-xs text-[var(--color-madder-muted)]">
                     {scope === 'this_month' || scope === 'other_month'
-                      ? `Daily income, expenses & running balance · ${scopeTitle}`
+                      ? `Daily income, expenses & running savings · ${scopeTitle}`
                       : `Monthly comparison · ${scopeTitle}`}
                   </p>
                 </div>
@@ -402,11 +421,12 @@ export function OverviewView({
                       <button
                         key={opt.id}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => {
                           setScope(opt.id);
                           setActiveBarKey(null);
                         }}
-                        className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                        className={`min-h-11 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                           active
                             ? 'bg-[var(--color-accent)] text-white'
                             : 'text-[var(--color-madder-muted)] hover:text-[var(--color-madder)]'
@@ -451,7 +471,7 @@ export function OverviewView({
                 >
                   {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
                     const y = 198 - ratio * 172;
-                    const val = singleMonthStats.maxScale * ratio;
+                    const val = singleMonthStats.maxScale * (ratio-(singleMonthStats.signed?0.5:0));
                     return (
                       <g key={ratio}>
                         <line
@@ -459,10 +479,10 @@ export function OverviewView({
                           y1={y}
                           x2="624"
                           y2={y}
-                          stroke={ratio === 0 ? 'var(--theme-ink)' : 'var(--theme-hairline)'}
-                          strokeOpacity={ratio === 0 ? 0.3 : 1}
+                          stroke={val === 0 ? 'var(--theme-ink)' : 'var(--theme-hairline)'}
+                          strokeOpacity={val === 0 ? 0.3 : 1}
                           strokeWidth="1"
-                          strokeDasharray={ratio === 0 ? undefined : '3 3'}
+                          strokeDasharray={val === 0 ? undefined : '3 3'}
                         />
                         <text
                           x="46"
@@ -482,14 +502,13 @@ export function OverviewView({
                     const slotW = 564 / dailySeries.length;
                     const points = dailySeries.map((d, idx) => {
                       const cx = 58 + idx * slotW + slotW / 2;
-                      const clamped = Math.max(0, d.runningNet);
-                      const cy = 198 - (clamped / singleMonthStats.maxScale) * 172;
+                      const cy = singleMonthStats.zero - (d.runningNet / singleMonthStats.maxScale) * 172;
                       return { cx, cy };
                     });
                     const polyPoints = points.map((p) => `${p.cx},${p.cy}`).join(' ');
-                    const areaPoints = `58,198 ${polyPoints} ${
+                    const areaPoints = `58,${singleMonthStats.zero} ${polyPoints} ${
                       points[points.length - 1].cx
-                    },198`;
+                    },${singleMonthStats.zero}`;
 
                     return (
                       <>
@@ -536,7 +555,7 @@ export function OverviewView({
                         {incH > 0 && (
                           <rect
                             x={cx - barW - 0.5}
-                            y={198 - incH}
+                            y={singleMonthStats.zero - incH}
                             width={barW}
                             height={incH}
                             fill="var(--theme-salvia)"
@@ -546,7 +565,7 @@ export function OverviewView({
                         {expH > 0 && (
                           <rect
                             x={cx + 0.5}
-                            y={198 - expH}
+                            y={singleMonthStats.zero - expH}
                             width={barW}
                             height={expH}
                             fill="var(--theme-carmine)"
@@ -673,9 +692,10 @@ export function OverviewView({
 
           {(scope === 'this_month' || scope === 'other_month') && activeDayItem && (
             <div className="mt-3 pt-3.5 border-t border-[var(--color-hairline)] flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-[var(--color-madder)]">
-                {formatShortDate(activeDayItem.key)}
-              </span>
+              <select aria-label="Inspect chart day" value={activeDayItem.key}
+                onChange={e=>setActiveBarKey(e.target.value)} className="min-h-11 bg-surface font-semibold px-2 rounded-lg border border-hairline">
+                {dailySeries.map(d=><option key={d.key} value={d.key}>{formatShortDate(d.key)}</option>)}
+              </select>
               <div className="flex flex-wrap items-center gap-3 sm:gap-4 font-mono tabular-nums">
                 <span className="text-[var(--color-salvia-ink)]">
                   In {formatINR(activeDayItem.income)}
@@ -692,9 +712,10 @@ export function OverviewView({
 
           {(scope === 'past_3' || scope === 'all_time') && activeMonthItem && (
             <div className="mt-3 pt-3.5 border-t border-[var(--color-hairline)] flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-[var(--color-madder)]">
-                {formatMonthLabel(activeMonthItem.month)}
-              </span>
+              <select aria-label="Inspect chart month" value={activeMonthItem.month}
+                onChange={e=>setActiveBarKey(e.target.value)} className="min-h-11 bg-surface font-semibold px-2 rounded-lg border border-hairline">
+                {monthlySeries.map(m=><option key={m.month} value={m.month}>{formatMonthLabel(m.month)}</option>)}
+              </select>
               <div className="flex flex-wrap items-center gap-3 sm:gap-4 font-mono tabular-nums">
                 <span className="text-[var(--color-salvia-ink)]">
                   In {formatINR(activeMonthItem.income)}
@@ -725,7 +746,7 @@ export function OverviewView({
               <button
                 type="button"
                 onClick={() => onNavigate('insights')}
-                className="min-h-[36px] text-xs font-medium text-[var(--color-madder)] hover:underline whitespace-nowrap shrink-0"
+                className="min-h-11 text-xs font-medium text-[var(--color-madder)] hover:underline whitespace-nowrap shrink-0"
               >
                 Open Insights
               </button>

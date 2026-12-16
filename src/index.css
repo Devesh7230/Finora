@@ -107,3 +107,16 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--theme-ink);
+    outline-offset: 3px;
+  }
+  html { scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+  body > #root > div > header { padding-top: env(safe-area-inset-top); }
+  @media (pointer: coarse) {
+    button, summary { min-height: 44px; }
+    button { min-width: 44px; }
+  }
+}

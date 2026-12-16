@@ -31,9 +31,15 @@ jobs:
           node-version: 22
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
+
+      - run: npm run lint
+      - run: npm test
 
       - name: Build Finora
+        env:
+          VITE_PUSH_URL: ${{ vars.VITE_PUSH_URL }}
+          VITE_VAPID_PUBLIC_KEY: ${{ vars.VITE_VAPID_PUBLIC_KEY }}
         run: npm run build
 
       - name: Configure GitHub Pages

@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react';
+import {clockLabel,newestFirst,offsetLabel} from '../utils/transactionTime';
+import {dailyBalances, type Draft} from '../utils/entries';
+import { useMemo, useRef, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
   ChevronLeft,
   ChevronRight,
-  Pencil,
+  Pencil, Copy, CalendarDays,
   Plus,
   Search,
   SlidersHorizontal,
@@ -23,6 +25,10 @@ import {
 
 interface TransactionsViewProps {
   transactions: Transaction[];
+  day:string;
+  setDay:(date:string)=>void;
+  openingBalances: Record<string,number>;
+  onDraft: (draft:Draft)=>void;
   onOpenAddModal: () => void;
   onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (id: string) => void;
@@ -36,11 +42,19 @@ function shiftMonth(yearMonth: string, delta: number): string {
 
 export function TransactionsView({
   transactions,
-  onOpenAddModal,
+  onOpenAddModal, openingBalances, onDraft, day, setDay,
   onEditTransaction,
   onDeleteTransaction,
 }: TransactionsViewProps) {
   const [selectedMonth, setSelectedMonth] = useState<string>(getCurrentYearMonth());
+  const [calendar,setCalendar] = useState(false);
+  const touch = useRef<{x:number,y:number,id:string} | null>(null);
+  const days = useMemo(()=>dailyBalances(transactions,openingBalances,selectedMonth),[transactions,openingBalances,selectedMonth]);
+  function changeMonth(month:string) {
+    setSelectedMonth(month);
+    setDay('');
+    setConfirmDeleteId(null);
+  }
   const [showSearch, setShowSearch] = useState(false);
   const [showFilter, setShowFilter] = useState(false);
 
@@ -70,10 +84,13 @@ export function TransactionsView({
     const q = searchQuery.trim().toLowerCase();
     return monthTransactions
       .filter((tx) => {
-        if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
+        if (day && tx.date !== day) return false;
+        if (typeFilter !== 'all' && (tx.loanId || tx.type !== typeFilter)) return false;
         if (categoryFilter !== 'all' && tx.category !== categoryFilter) return false;
         if (q) {
           const match =
+            tx.paymentMethod?.toLowerCase().includes(q) ||
+            tx.tags?.some(t=>('#'+t).toLowerCase().includes(q)) ||
             tx.title.toLowerCase().includes(q) ||
             tx.category.toLowerCase().includes(q) ||
             tx.account.toLowerCase().includes(q) ||
@@ -83,41 +100,62 @@ export function TransactionsView({
         }
         return true;
       })
-      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
-  }, [monthTransactions, searchQuery, typeFilter, categoryFilter]);
+      .sort(newestFirst);
+  }, [monthTransactions, searchQuery, typeFilter, categoryFilter, day]);
 
   const monthSummary = useMemo(() => {
     let income = 0;
     let expense = 0;
     for (const tx of filtered) {
+      if (tx.loanId) continue;
       if (tx.type === 'income') income += tx.amount;
       else if (tx.type === 'expense') expense += tx.amount;
     }
     return { income, expense, net: income - expense };
   }, [filtered]);
 
-  // Group filtered transactions by date
+  // Keep totals for the full filter even when a date spans multiple pages.
+  const pageSize=75;
+  const query=JSON.stringify([selectedMonth,day,typeFilter,categoryFilter,searchQuery]);
+  const [paging,setPaging]=useState({query,index:0});
+  const firstPage=useRef<HTMLDivElement>(null);
+  const pages=Math.ceil(filtered.length/pageSize);
+  const page=paging.query===query?Math.max(0,Math.min(paging.index,pages-1)):0;
+  const start=page*pageSize;
+  function changePage(index:number) {
+    setConfirmDeleteId(null);
+    setPaging({query,index});
+    firstPage.current?.focus({preventScroll:true});
+    firstPage.current?.scrollIntoView({block:'start'});
+  }
+  const controls=pages>1 && <div className="flex items-center justify-between gap-2 text-xs">
+    <button type="button" className="px-2 min-h-11 underline disabled:opacity-40" disabled={!page}
+      onClick={()=>changePage(page-1)}>Previous</button>
+    <span role="status">{start+1}–{Math.min(start+pageSize,filtered.length)} of {filtered.length}</span>
+    <button type="button" className="px-2 min-h-11 underline disabled:opacity-40" disabled={page+1>=pages}
+      onClick={()=>changePage(page+1)}>Next</button>
+  </div>;
   const groupedByDay = useMemo(() => {
     const map = new Map<
       string,
       { date: string; dayIncome: number; dayExpense: number; items: Transaction[] }
     >();
 
-    for (const tx of filtered) {
+    for (const [index,tx] of filtered.entries()) {
       const group = map.get(tx.date) ?? {
         date: tx.date,
         dayIncome: 0,
         dayExpense: 0,
         items: [],
       };
-      if (tx.type === 'income') group.dayIncome += tx.amount;
-      else if (tx.type === 'expense') group.dayExpense += tx.amount;
-      group.items.push(tx);
+      if (!tx.loanId && tx.type === 'income') group.dayIncome += tx.amount;
+      else if (!tx.loanId && tx.type === 'expense') group.dayExpense += tx.amount;
+      if(index>=start && index<start+pageSize) group.items.push(tx);
       map.set(tx.date, group);
     }
 
-    return Array.from(map.values()).sort((a, b) => b.date.localeCompare(a.date));
-  }, [filtered]);
+    return Array.from(map.values()).filter(group=>group.items.length);
+  }, [filtered,start]);
 
   const hasActiveFilter = typeFilter !== 'all' || categoryFilter !== 'all';
   const hasActiveSearch = searchQuery.trim() !== '';
@@ -208,7 +246,7 @@ export function TransactionsView({
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() => setSelectedMonth((m) => shiftMonth(m, -1))}
+            onClick={() => changeMonth(shiftMonth(selectedMonth, -1))}
             aria-label="Previous month"
             className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border border-[var(--color-hairline)] text-[var(--color-madder)] hover:border-[var(--color-madder)] transition-colors"
           >
@@ -218,7 +256,7 @@ export function TransactionsView({
           <select
             aria-label="Select month"
             value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
+            onChange={(e) => changeMonth(e.target.value)}
             className="min-h-[44px] px-3 text-center font-display text-base sm:text-lg font-semibold text-[var(--color-madder)] bg-transparent rounded-md focus:outline-none"
           >
             {monthOptions.map((m) => (
@@ -230,7 +268,7 @@ export function TransactionsView({
 
           <button
             type="button"
-            onClick={() => setSelectedMonth((m) => shiftMonth(m, 1))}
+            onClick={() => changeMonth(shiftMonth(selectedMonth, 1))}
             aria-label="Next month"
             className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border border-[var(--color-hairline)] text-[var(--color-madder)] hover:border-[var(--color-madder)] transition-colors"
           >
@@ -257,13 +295,38 @@ export function TransactionsView({
           </div>
           <div>
             <span className="block font-sans text-[11px] text-[var(--color-madder-muted)]">
-              Balance
+              Net savings
             </span>
             <span className="text-xs sm:text-sm font-semibold text-[var(--color-madder)]">
               {formatINR(monthSummary.net)}
             </span>
           </div>
         </div>
+      </section>
+
+      <section className="rounded-xl bg-surface border border-hairline px-3">
+        <button className="flex items-center w-full gap-2 py-3 text-sm font-medium" aria-expanded={calendar}
+          onClick={()=>{setCalendar(!calendar);setDay('');}}>
+          <CalendarDays size={18}/> {calendar ? 'Hide calendar' : 'Calendar'}
+          <span className="ml-auto text-xs text-ink-muted">{day ? formatShortDate(day) : formatMonthLabel(selectedMonth)}</span>
+        </button>
+        {calendar && <div className="pb-3">
+          <div className="grid grid-cols-7 text-center items-center gap-y-1">
+            {['Su','Mo','Tu','We','Th','Fr','Sa'].map(d=><span key={d} className="text-xs text-ink-muted">{d}</span>)}
+            {[...days].map(([iso,stats],i)=><button key={iso} type="button"
+              aria-label={formatShortDate(iso)+', '+stats.count+(stats.count===1?' entry':' entries')} aria-pressed={day===iso}
+              style={i===0 ? {gridColumnStart:new Date(iso+'T12:00:00').getDay()+1}:undefined}
+              onClick={()=>setDay(day===iso?'':iso)}
+              className="flex flex-col items-center justify-center rounded-lg min-w-0 h-11 text-sm aria-pressed:bg-accent aria-pressed:text-white">
+              {i+1}<span className={'mt-1 size-1.5 rounded-full '+(!stats.count?'invisible':day===iso?'bg-white':stats.delta<0?'bg-carmine':'bg-salvia')}/>
+            </button>)}
+          </div>
+          <div className="flex justify-between items-center mt-2 border-t border-hairline pt-3 text-xs">
+            {day ? <><span>Closing balance {formatINR(days.get(day)?.closing ?? 0)}</span>
+              <button className="underline p-2" onClick={()=>setDay('')}>Show full month</button></> :
+              <span>Dots mark days with entries. Select a date to review or add entries.</span>}
+          </div>
+        </div>}
       </section>
 
       {/* Collapsible Search Bar (only shown when Search icon clicked) */}
@@ -274,7 +337,7 @@ export function TransactionsView({
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search description, category, account..."
+            placeholder="Search entries, tags or payment methods"
             aria-label="Search transactions"
             className="flex-1 min-h-[40px] px-2 text-sm text-[var(--color-madder)] bg-transparent focus:outline-none"
             autoFocus
@@ -362,7 +425,7 @@ export function TransactionsView({
       {groupedByDay.length === 0 ? (
         <div className="bg-[var(--color-surface)] border border-[var(--color-hairline)] rounded-xl sm:rounded-lg p-10 text-center">
           <p className="font-display text-lg font-medium text-[var(--color-madder)]">
-            No transactions in {formatMonthLabel(selectedMonth)}
+            No transactions {day ? 'on '+formatShortDate(day) : 'in '+formatMonthLabel(selectedMonth)}
           </p>
           <p className="mt-1.5 text-sm text-[var(--color-madder-muted)]">
             {hasActiveSearch || hasActiveFilter
@@ -395,6 +458,11 @@ export function TransactionsView({
         </div>
       ) : (
         <div className="space-y-4">
+          <p className="text-xs text-ink-muted sm:hidden">Swipe right to edit or left to confirm deletion. Correct linked payments in Insights.</p>
+          {pages>1 && <div ref={firstPage} tabIndex={-1}>
+            <p className="text-xs text-ink-muted">Day totals include matching entries on every page.</p>
+            {controls}
+          </div>}
           {groupedByDay.map((dayGroup) => (
             <section
               key={dayGroup.date}
@@ -416,6 +484,9 @@ export function TransactionsView({
                 </div>
               </div>
 
+              <p className="px-4 py-2 text-xs text-ink-muted border-b border-hairline">
+                Closing balance · All accounts <strong className="float-right font-mono">{formatINR(days.get(dayGroup.date)?.closing ?? 0)}</strong>
+              </p>
               {/* Transactions on that day */}
               <div className="divide-y divide-[var(--color-hairline)]">
                 {dayGroup.items.map((tx) => {
@@ -426,7 +497,23 @@ export function TransactionsView({
                   return (
                     <div
                       key={tx.id}
-                      className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-[var(--color-paper)]/40 transition-colors"
+                      onTouchStart={event=>{
+                        const point=event.touches[0];
+                        touch.current=event.touches.length===1 && !(event.target as Element).closest('button') ?
+                          {x:point.clientX,y:point.clientY,id:tx.id}:null;
+                      }}
+                      onTouchCancel={()=>{touch.current=null;}}
+                      onTouchEnd={event=>{
+                        const start=touch.current;
+                        touch.current=null;
+                        if (!start || start.id!==tx.id) return;
+                        const point=event.changedTouches[0];
+                        const dx=point.clientX-start.x;
+                        if (Math.abs(dx)<70 || Math.abs(dx)<2*Math.abs(point.clientY-start.y)) return;
+                        if (dx<0) setConfirmDeleteId(tx.id);
+                        else if (!tx.loanId && !tx.commitmentId) onEditTransaction(tx);
+                      }}
+                      className="touch-pan-y px-3 sm:px-5 py-3.5 flex items-center justify-between gap-2 hover:bg-[var(--color-paper)]/40 transition-colors"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
@@ -447,18 +534,28 @@ export function TransactionsView({
                             />
                           )}
                           <span className="text-sm font-medium text-[var(--color-madder)] truncate">
-                            {tx.title}
+                            {tx.favourite && <span aria-label="Favourite">★ </span>}{tx.title}
                           </span>
+                        </div>
+                        <div className="mt-1 pl-6 text-xs text-ink-muted tabular-nums">
+                          <time dateTime={tx.time ? tx.date+'T'+tx.time+offsetLabel(tx.utcOffsetMinutes).slice(3) : tx.date}>
+                            {clockLabel(tx.time)}
+                          </time>
+                          {tx.utcOffsetMinutes!==undefined && tx.utcOffsetMinutes!==-new Date().getTimezoneOffset() &&
+                            <span> · {offsetLabel(tx.utcOffsetMinutes)}</span>}
                         </div>
                         <p className="mt-0.5 pl-6 text-xs text-[var(--color-madder-muted)] truncate">
                           {isTransfer
                             ? `Transfer · ${tx.account} → ${tx.toAccount || 'Account'}`
                             : `${tx.category} · ${tx.account}`}
+                          {tx.dueMonth && tx.dueMonth!==tx.date.slice(0,7) && ' · For '+formatMonthLabel(tx.dueMonth)}
+                          {tx.paymentMethod && ' · '+tx.paymentMethod}
+                          {tx.tags?.map(tag=>' #'+tag)}
                           {tx.notes ? ` · ${tx.notes}` : ''}
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                      <div className="flex flex-col items-end sm:flex-row sm:items-center gap-1 sm:gap-3 shrink-0">
                         <span
                           className={`font-mono tabular-nums text-sm font-semibold ${
                             isIncome
@@ -493,11 +590,16 @@ export function TransactionsView({
                           </div>
                         ) : (
                           <div className="inline-flex items-center">
+                            {!tx.loanId && !tx.commitmentId && <button type="button"
+                              aria-label={'Duplicate '+tx.title} onClick={()=>onDraft({copy:tx,date:day || undefined})}
+                              className="min-h-11 min-w-11 grid place-items-center text-ink-muted"><Copy size={16}/></button>}
                             <button
                               type="button"
+                              disabled={!!(tx.loanId || tx.commitmentId)}
+                              title={tx.loanId || tx.commitmentId ? "Correct linked payments in Insights" : undefined}
                               onClick={() => onEditTransaction(tx)}
                               aria-label={`Edit ${tx.title}`}
-                              className="min-h-[40px] min-w-[36px] flex items-center justify-center text-[var(--color-madder-muted)] hover:text-[var(--color-madder)] rounded-md"
+                              className="disabled:hidden min-h-11 min-w-11 flex items-center justify-center text-[var(--color-madder-muted)] hover:text-[var(--color-madder)] rounded-md"
                             >
                               <Pencil className="w-4 h-4" />
                             </button>
@@ -505,7 +607,7 @@ export function TransactionsView({
                               type="button"
                               onClick={() => setConfirmDeleteId(tx.id)}
                               aria-label={`Delete ${tx.title}`}
-                              className="min-h-[40px] min-w-[36px] flex items-center justify-center text-[var(--color-madder-muted)] hover:text-[var(--color-carmine)] rounded-md"
+                              className="min-h-11 min-w-11 flex items-center justify-center text-[var(--color-madder-muted)] hover:text-[var(--color-carmine)] rounded-md"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -518,6 +620,7 @@ export function TransactionsView({
               </div>
             </section>
           ))}
+          {controls}
         </div>
       )}
     </div>

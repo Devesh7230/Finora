@@ -1,36 +1,41 @@
 {
-  "name": "react-example",
+  "name": "finora",
   "private": true,
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --port=3000 --host=0.0.0.0",
-    "build": "vite build",
+    "dev": "vite --port 3000",
+    "build": "vite build && node scripts/cache-shell.mjs",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/ledger.test.ts",
+    "check:release": "npm run lint && npm test && npm run build && npm run test:mobile && npm run test:offline && npm run test:time && npm run test:payments && npm run test:reminders && npm run test:security && npm run test:quick && npm run test:recovery && npm run test:update && npm run test:push",
+    "test:mobile": "node tests/mobile.mjs",
+    "test:recovery": "node tests/recovery.mjs",
+    "test:quick": "node tests/quick.mjs",
+    "test:push": "node tests/push.mjs",
+    "test:security": "node tests/security.mjs",
+    "test:reminders": "node tests/reminders.mjs",
+    "test:payments": "node tests/payments.mjs",
+    "test:time": "node tests/time.mjs",
+    "test:update": "node tests/update.mjs",
+    "test:offline": "node tests/offline.mjs"
   },
   "dependencies": {
-    "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
     "lucide-react": "^0.546.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "vite": "^8.3.0",
-    "express": "^4.21.2",
-    "dotenv": "^17.2.3",
-    "motion": "^12.23.24"
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "autoprefixer": "^10.4.21",
-    "esbuild": "^0.28.0",
+    "playwright-core": "^1.66.0",
     "tailwindcss": "^4.3.3",
-    "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "typescript": "^7.0.2"
   }
 }

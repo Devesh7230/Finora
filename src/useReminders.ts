@@ -46,7 +46,7 @@ export function useReminders(ledger:LedgerState) {
     save({...memory,marks});
   }
   function configure(prefs:Preferences){save({...memory,prefs});}
-  function reset(){save({...memory,marks:{}});}
+  function reset(){setMemory(readMemory());setNow(new Date());}
   return {items,today,now,memory,failed,mark,configure,reset};
 }
 export type Centre=ReturnType<typeof useReminders>;

@@ -20,6 +20,7 @@ export interface Transaction {
   favourite?: boolean;
   loanId?: string;
   commitmentId?: string;
+  subscriptionPayment?: boolean; // Preserve the payment kind after schedule removal.
   dueMonth?: string; // Scheduled period, independent of the payment date
   toAccount?: string; // Destination account for transfers
   date: string; // YYYY-MM-DD

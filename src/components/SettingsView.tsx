@@ -860,7 +860,7 @@ export function SettingsView({
 
                   <p role="status" className="text-sm">{verification} No changes made.</p>
                   {importPreview.exportedAt && <p className="text-xs">Exported {new Date(importPreview.exportedAt).toLocaleString()}</p>}
-                  <p className="text-xs">Current ledger has {transactions.length} entries. Replace keeps a local recovery copy. Merge skips existing IDs.</p>
+                  <p className="text-xs">Current ledger has {transactions.length} entries. Replace keeps a local recovery copy. Merge skips existing IDs and matches older entries without IDs by their details, one at a time.</p>
                   <div className="grid grid-cols-2 gap-2 text-xs font-mono tabular-nums text-[var(--color-madder)]">
                     <div>Transactions: {importPreview.transactions.length}</div>
                     <div>Loans: {importPreview.includesLoans ? importPreview.loans.length : 'unchanged'}</div>

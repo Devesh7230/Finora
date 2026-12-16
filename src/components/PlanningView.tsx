@@ -62,7 +62,7 @@ export function PlanningView({tab,books,onPlan}:{tab:string,books:Books,onPlan:(
   </label>;
 
   if(tab==='budgets') {
-    const limits=spendingLimits(plan,transactions,month);
+    const limits=spendingLimits(plan,transactions,month,today);
     const current=limits.find(b=>b.category===category);
     const without=(key:string)=>budgets.filter(b=>b.month!==month || b.category!==key);
     return <div className={layout}>
@@ -80,11 +80,11 @@ export function PlanningView({tab,books,onPlan}:{tab:string,books:Books,onPlan:(
         </label>
         <Amount label="Limit" value={current?.limit}/>
         <button className={action}>{current?'Update limit':'Set limit'}</button>
-        <p className={muted}>Category limits sit inside the monthly budget. Transfers and loan principal are excluded.</p>
+        <p className={muted}>Category limits sit inside the monthly budget. Spending excludes future entries, transfers and loan principal.</p>
       </form>
       <section className={panel}>
         <h2 className={heading}>{formatMonthLabel(month)}</h2>
-        <Metric label="Total spending" value={monthlyReport(transactions,month).expense}/>
+        <Metric label="Total spending" value={monthlyReport(transactions,month,today).expense}/>
         {!limits.length && <p className={muted}>Set an overall limit or choose a category to track.</p>}
         {limits.map(b=><Meter key={b.category} label={b.category||'All expenses'} value={b.spent} max={b.limit}>
           <button onClick={()=>setCategory(b.category)}>Edit</button>

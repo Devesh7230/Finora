@@ -83,6 +83,28 @@ try {
   await click('Ledger');
   assert.equal(await page.getByText('Bike',{exact:true}).count(),3);
   assert.equal(await page.getByText('Loan Repayment to Rahul',{exact:true}).count(),2);
+  assert.equal(await button('Edit Bike').count(),0);
+  assert.equal(await button('Edit Loan Repayment to Rahul').count(),0);
+  await click('Insights');
+  await click('Loans');
+  page.once('dialog',d=>d.accept());
+  await click('Remove loan for Rahul');
+  await click('Recurring');
+  page.once('dialog',d=>d.accept());
+  await click('Delete Bike');
+  await click('Ledger');
+  for(const title of ['Bike','Loan Repayment to Rahul']){
+    await button('Edit '+title).first().click();
+    assert.ok(await dialog.getByRole('button',{name:'transfer',exact:true}).isDisabled());
+    await dialog.getByLabel('Amount in rupees').fill('99.50');
+    await dialog.locator('#tx-title').fill(title+' corrected');
+    await click('Save changes');
+    await page.getByText(title+' corrected',{exact:true}).waitFor();
+  }
+  await page.reload();
+  await button('Edit Bike corrected').waitFor();
+  await button('Edit Loan Repayment to Rahul corrected').waitFor();
+  console.log('Archived loan and EMI payment corrections survived reload.');
   console.log('Offline EMI arrears, early payment, correction, reverse, undo and partial loan settlement passed.');
 } finally {
   await browser?.close();

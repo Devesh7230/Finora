@@ -36,7 +36,7 @@ export function spendingPatterns(books:Books,month:string,today:string) {
   for(const t of books.transactions) {
     if(t.date<months[0]+'-01' || t.date>cutoff || t.type!=='expense' || t.loanId) continue;
     const period=t.date.slice(0,7);
-    if(t.commitmentId && subscriptions.has(t.commitmentId)) {
+    if(t.subscriptionPayment || (t.commitmentId && subscriptions.has(t.commitmentId))) {
       const point=trend.find(p=>p.period===period);
       if(point) point.paid+=t.amount;
     }

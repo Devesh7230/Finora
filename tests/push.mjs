@@ -32,6 +32,48 @@ await jobs.tick(now+900000);
 assert.equal(sent.length,2);
 jobs.close();
 
+// A full-capacity burst must drain in one pass with bounded concurrency.
+const delivered=new Set();
+let inFlight=0,peak=0,attempts=0;
+const burst=scheduler(':memory:',async sub=>{
+  peak=Math.max(peak,++inFlight);
+  await Promise.resolve();
+  inFlight--;
+  attempts++;
+  delivered.add(sub.endpoint);
+});
+const owner=i=>i.toString(16).padStart(64,'0');
+for(let i=0;i<5000;i++) {
+  burst.sync(owner(i),{subscription:{...subscription,endpoint:subscription.endpoint+i},times:[now]},now);
+}
+const draining=burst.tick(now);
+await burst.tick(now);
+await draining;
+assert.equal(delivered.size,5000);
+assert.ok(peak>1 && peak<=100);
+await burst.tick(now+30000);
+assert.equal(delivered.size,5000);
+assert.equal(attempts,5000);
+burst.close();
+
+// The last two devices must be checked again after the first 100 sends.
+const sentTo=[];
+const queue=scheduler(':memory:',async sub=>{
+  sentTo.push(sub.endpoint);
+  await Promise.resolve();
+});
+const subFor=i=>({...subscription,endpoint:subscription.endpoint+i});
+for(let i=0;i<102;i++) queue.sync(owner(i),{subscription:subFor(i),times:[now+i]},now);
+const pass=queue.tick(now+200);
+queue.sync(owner(100),null);
+queue.sync(owner(101),{subscription:subFor(101),times:[]},now+200);
+await pass;
+assert.equal(sentTo.length,100);
+assert.ok(!sentTo.includes(subFor(100).endpoint) && !sentTo.includes(subFor(101).endpoint));
+queue.close();
+console.log('5,000 simultaneous reminders drained with peak concurrency',peak);
+
+
 const outDir=await mkdtemp(join(tmpdir(),'finora-test-'));
 let browser,server;
 try {

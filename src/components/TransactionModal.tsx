@@ -26,6 +26,7 @@ function choices(items:string[], selected:string) {
 
 export function TransactionModal({editingTransaction: edit, draft, transactions, settings, onClose, onSave}:Props) {
   const seed = edit ?? draft.copy;
+  const pastPayment=!!(edit?.loanId || edit?.commitmentId);
   const [type,setType] = useState<TransactionType>(seed?.type ?? draft.type ?? 'expense');
   const options = type === 'income' ? settings.incomeCategories : settings.expenseCategories;
   const popular = useMemo(()=>popularCategories(transactions,options,type),[transactions,options,type]);
@@ -121,9 +122,12 @@ export function TransactionModal({editingTransaction: edit, draft, transactions,
         <button type="button" onClick={onClose} aria-label="Close dialog" className="p-3"><X size={20}/></button>
       </header>
       <div className="overflow-y-auto overscroll-contain p-4 space-y-4">
+        {pastPayment && <p className="text-xs text-ink-muted">{edit?.loanId
+          ? 'This payment belongs to a removed loan. It stays classified as loan principal.'
+          : 'This payment belongs to a removed schedule. Its original payment period is preserved.'}</p>}
         <div className="grid grid-cols-3 rounded-xl bg-paper p-1">
           {(['expense','income','transfer'] as const).map(t=><button key={t} type="button" aria-pressed={type===t}
-            onClick={()=>switchType(t)} className="capitalize h-10 text-sm rounded-lg aria-pressed:bg-accent aria-pressed:text-white">{t}</button>)}
+            disabled={pastPayment && t!==type} onClick={()=>switchType(t)} className="disabled:opacity-40 capitalize h-10 text-sm rounded-lg aria-pressed:bg-accent aria-pressed:text-white">{t}</button>)}
         </div>
         <div className="flex items-center gap-2 border-b border-hairline pb-2">
           <span className="text-2xl text-ink-muted">₹</span>

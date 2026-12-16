@@ -1,5 +1,5 @@
 import type {LedgerState} from '../types/finance.ts';
-import {dayShift,quietAt,type Memory} from './reminders.ts';
+import {dayShift,entryMark,quietAt,type Memory} from './reminders.ts';
 import {dueKey,upcomingPeriods} from './payments.ts';
 import {localStamp} from './transactionTime.ts';
 
@@ -12,18 +12,19 @@ export function pushTimes(ledger:LedgerState,{prefs,marks}:Memory,now:Date) {
     const {date,time}=localStamp(new Date(at));
     if(date<end && !quietAt(time,prefs)) times.add(at);
   }
-  function slot(id:string,date:string,time:string) {
+  function slot(id:string,date:string,time:string,mark=marks[id]) {
     if(date<today || date>=end) return;
     const stage=date+'T'+time;
     const at=Date.parse(stage);
-    const mark=marks[id];
     if(!mark || (stage>mark.through && at>(mark.until??0))) add(at);
   }
   for(let i=0;i<30;i++) {
     const date=dayShift(today,i);
     const id='entry:'+date;
-    for(const s of prefs.slots) if(s.enabled) slot(id,date,s.time);
-    if(prefs.slots.some(s=>s.enabled)) add(marks[id]?.until??0);
+    const mark=entryMark(marks,date);
+    for(const s of prefs.slots) if(s.enabled) slot(id,date,s.time,mark);
+    if(prefs.slots.some(s=>s.enabled) && mark?.until && localStamp(new Date(mark.until)).date===date)
+      add(mark.until);
   }
   function payment(id:string,date:string) {
     add(marks[id]?.until??0);

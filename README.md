@@ -50,13 +50,13 @@ Run npm run test:recovery after building to simulate sharing and a second browse
 
 Use Settings → Backup → Export Backup (.json). Keep a private copy outside the browser and verify it before clearing data. Standard JSON and CSV files are unencrypted. CSV contains transactions only. Use Password-protected backup for an encrypted JSON file.
 
-Merge adds unfamiliar IDs and keeps existing records and settings. Replace overwrites transactions and restores supplied lists, including empty lists. When a legacy file lacks loan or recurring lists, Replace keeps those records unless doing so would orphan linked payments. In that case the import is blocked. Export before replacing. If two tabs change the ledger, the stale tab must export its edits and reload. Its save cannot overwrite a newer version.
+Merge adds unfamiliar IDs and keeps existing records and settings. For older transactions without IDs, Finora compares date, time, amount, accounts, description, category, payment links and other entry details. Each existing match is used once, so identical purchases in one file retain their count. Review duplicate counts before merging. Newly imported ID-less purchases receive stable IDs so editing them in Finora and importing the original file again preserves those edits. Entries imported by older versions may still look new after edits. Replace overwrites transactions and restores supplied lists, including empty lists. When a legacy file lacks loan or recurring lists, Replace keeps those records unless doing so would orphan linked payments. In that case the import is blocked. Opening balances must reference listed accounts. Finora adds missing account names from balances when a legacy file omits the account list. Export before replacing. If two tabs change the ledger, the stale tab must export its edits and reload. Its save cannot overwrite a newer version.
 
 The service worker caches the interface. It is separate from the ledger. When a new version is waiting, finish your edits and choose Update available to reload. Google Fonts can fall back to system fonts offline.
 
 ## Ledger and recovery
 
-On first launch Finora reads the previous localStorage ledger and converts rupee values to integer paise. The old keys stay untouched during migration. IndexedDB becomes authoritative. Close older app versions before upgrading. A confirmed ledger reset erases the current ledger, previous local recovery versions and legacy data. Browser storage is not a substitute for a separate backup.
+On first launch Finora reads the previous localStorage ledger and converts rupee values to integer paise. The old keys stay untouched during migration. IndexedDB becomes authoritative. Close older app versions before upgrading. A confirmed ledger reset erases the current ledger, previous local recovery versions and legacy data. Finora commits the reset before removing older local copies and reminder history. Interrupted cleanup resumes at startup. Browser storage is not a substitute for a separate backup.
 
 Settings > Accounts sets opening balances before the first recorded entry. Account totals include opening balances, transfers and principal payments. Net savings excludes principal. Historical unlinked transactions retain their original classification. Use Payment history in Insights to correct or reverse a linked payment. Deletion reverses progress on an existing loan or schedule. Undo is available for eight seconds until another change. Deleting a loan or schedule keeps the historical payments.
 
@@ -132,4 +132,8 @@ Run npm test to check month boundaries, low balances, sparse history, irregular 
 
 ## Ledger and export details
 
-Overview uses entries through today and excludes linked loan principal. The Ledger still shows dated future entries and Insights includes them in projections. Choose a payment category when creating a recurring entry. Removing a loan or schedule asks for confirmation and keeps past transactions. Use Undo immediately to restore the removed record. CSV text fields that could be interpreted as formulas receive a leading apostrophe. JSON retains the original text.
+Budget meters and alerts count spending through today. Future expenses stay in projections. Overview uses entries through today and excludes linked loan principal. The Ledger still shows dated future entries and Insights includes them in projections. Choose a payment category when creating a recurring entry. Removing a loan or schedule asks for confirmation and keeps past transactions. Use Undo immediately to restore the removed record. After removal, correct individual payments in Ledger. Payment direction stays fixed, loan principal stays out of spending and recurring payments keep their due period. CSV text fields that could be interpreted as formulas receive a leading apostrophe. JSON retains the original text.
+
+### Payment history and reminders
+
+Deleting a subscription keeps its recorded payments in subscription reports. Finora cannot reliably identify payments from schedules deleted before this update. Entry reminders snoozed past midnight carry into the next day and respect quiet hours.

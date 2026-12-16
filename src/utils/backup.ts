@@ -64,6 +64,6 @@ export function logBackup(action:BackupAction,kind:BackupKind) {
   } catch {return false;}
 }
 export function clearLog() {
-  try {localStorage.removeItem(key);} catch {return;}
+  localStorage.removeItem(key);
   window.dispatchEvent(new Event(changed));
 }

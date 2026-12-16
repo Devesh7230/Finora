@@ -30,6 +30,14 @@ export function dayShift(date:string,n:number) {
   return d.toISOString().slice(0,10);
 }
 
+// A late daily prompt can be snoozed into tomorrow. Today's own action wins.
+export function entryMark(marks:Memory['marks'],date:string):Mark|undefined {
+  const current=marks['entry:'+date];
+  if(current) return current;
+  const previous=marks['entry:'+dayShift(date,-1)];
+  return previous?.until && localStamp(new Date(previous.until)).date===date?previous:undefined;
+}
+
 export function paymentStage(date:string,today:string,time:string) {
   if(date>today) {
     for(const days of [1,3]) {
@@ -50,8 +58,7 @@ export function notifications(ledger:LedgerState,memory:Memory,now:Date,verified
   const quiet=quietAt(time,prefs);
   const {transactions,loans,commitments,settings}=ledger;
   const result:Notice[]=[];
-  function add(n:Notice) {
-    const mark=marks[n.id];
+  function add(n:Notice,mark:Mark|undefined=marks[n.id]) {
     const snoozed=mark?.until && mark.until>now.getTime()?mark.until:undefined;
     const ready=mark?.until ? !snoozed : !!n.stage && (!mark || mark.through<n.stage);
     result.push({...n,snoozed,active:!quiet && ready && (n.kind!=='payment'||prefs.payments)});
@@ -72,9 +79,14 @@ export function notifications(ledger:LedgerState,memory:Memory,now:Date,verified
     }
   }
   const latest=prefs.slots.filter(slot=>slot.enabled && slot.time<=time).map(slot=>slot.time).sort().at(-1);
-  if(latest) add({id:'entry:'+today,kind:'entry',date:today,title:'Have you recorded your transactions?',stage:today+'T'+latest});
+  const entry=entryMark(marks,today);
+  const snoozeTime=entry?.until?localStamp(new Date(entry.until)).time:undefined;
+  if((latest || snoozeTime) && prefs.slots.some(s=>s.enabled)) {
+    add({id:'entry:'+today,kind:'entry',date:today,title:'Have you recorded your transactions?',
+      stage:today+'T'+(latest && latest>(snoozeTime??'')?latest:snoozeTime)},entry);
+  }
   const plan=settings.plan??emptyPlan;
-  if(prefs.budgets) for(const b of spendingLimits(plan,transactions,month)) {
+  if(prefs.budgets) for(const b of spendingLimits(plan,transactions,month,today)) {
     const level=b.spent>=b.limit?100:b.spent*5>=b.limit*4?80:0;
     if(level) add({id:'budget:'+JSON.stringify([month,b.category,b.limit]),kind:'budget',date:today,
       title:(level===100?'Spending limit reached':'80% of budget used')+' · '+(b.category||'All expenses'),

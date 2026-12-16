@@ -81,7 +81,7 @@ export function recordPayment(state:LedgerState,request:PaymentRequest,input:Pay
       ...c,lastLoggedMonth:due.month,
       paidInstallments:c.kind==='emi'?(c.paidInstallments??0)+1:c.paidInstallments
     }),
-    transactions:write({...base,commitmentId:c.id,dueMonth:due.month,type:c.kind==='salary'?'income':'expense',
+    transactions:write({...base,commitmentId:c.id,subscriptionPayment:c.kind==='subscription'||undefined,dueMonth:due.month,type:c.kind==='salary'?'income':'expense',
       category:c.category,title:c.title,notes:c.notes})
   };
 }

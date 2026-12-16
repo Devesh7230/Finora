@@ -83,6 +83,17 @@ try {
   await prompt.waitFor({state:'hidden'});
   await move('2026-03-04T18:00');
   await prompt.waitFor();
+  await move('2026-03-04T23:50');
+  await click('30 min');
+  await move('2026-03-05T00:05');
+  await page.reload();
+  await page.getByRole('button',{name:'Overview',exact:true}).waitFor();
+  assert.equal(await prompt.count(),0);
+  await move('2026-03-05T00:20');
+  await prompt.waitFor();
+  await click('Done for today');
+  await move('2026-03-05T09:00');
+  await prompt.waitFor({state:'hidden'});
   console.log('Offline daily prompts, persisted snoozes, catch-up, payment review and completion passed.');
 } finally {
   await browser?.close();

@@ -12,7 +12,7 @@ import {setAmountsHidden} from './types/finance';
 import type {Draft, Entry} from './utils/entries';
 import {useLedger, type Session} from './useLedger';
 import {openDatabase, recover} from './utils/database';
-import {removeEntry, renameAccount} from './utils/ledger';
+import {removeCommitment, removeEntry, renameAccount} from './utils/ledger';
 import { useEffect, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { DueReminderModal } from './components/DueReminderModal';
@@ -61,12 +61,12 @@ export default function App() {
 }
 
 function Ledger({session}: {session: Session}) {
-  const {restore,revision,ledger,setLedger,status,history,retry,erase} = useLedger(session);
+  const {resetting,needsCleanup,restore,revision,ledger,setLedger,status,history,retry,erase} = useLedger(session);
   const saveFailed = status === 'failed' || status === 'conflict';
   const [undo, setUndo] = useState<{before:LedgerState,after:LedgerState,label:string}>();
   const centre=useReminders(ledger);
   const app=usePwa();
-  const pushSettings=usePush(session.db,ledger,centre,app.ready,app.online,status==="saved");
+  const pushSettings=usePush(session.db,ledger,centre,app.ready,app.online,status==="saved" && !resetting);
   const lock=useScreenLock();
   const [hidden,setHidden]=useState(()=>{
     const value=localStorage.getItem('finora-hide')==='1';
@@ -175,6 +175,7 @@ function Ledger({session}: {session: Session}) {
             ? {
                 ...tx,
                 ...payload,
+                ...(tx.commitmentId ? {dueMonth:tx.dueMonth??tx.date.slice(0,7)} : {}),
                 id: tx.id,
                 updatedAt: now,
               }
@@ -229,7 +230,7 @@ function Ledger({session}: {session: Session}) {
   };
 
   const handleDeleteLoan = (loanId: string) => {
-    if(!window.confirm('Remove this loan and its outstanding balance? Any past payments will remain in the ledger.')) return;
+    if(!window.confirm('Remove this loan and its outstanding balance? Past payments will remain editable in the ledger.')) return;
     const after={...ledger,loans:ledger.loans.filter(l=>l.id!==loanId)};
     setUndo({before:ledger,after,label:'Loan'});
     setLedger(after);
@@ -251,8 +252,8 @@ function Ledger({session}: {session: Session}) {
   };
 
   const handleDeleteCommitment = (id: string) => {
-    if(!window.confirm('Remove this schedule and its reminders? Any past payments will remain in the ledger.')) return;
-    const after={...ledger,commitments:ledger.commitments.filter(c=>c.id!==id)};
+    if(!window.confirm('Remove this schedule and its reminders? Past payments will remain editable in the ledger.')) return;
+    const after=removeCommitment(ledger,id);
     setUndo({before:ledger,after,label:'Schedule'});
     setLedger(after);
     showToast('Recurring entry removed', 'neutral');
@@ -347,7 +348,8 @@ function Ledger({session}: {session: Session}) {
             preview.settings?.incomeCategories ?? prev.settings.incomeCategories,
           expenseCategories:
             preview.settings?.expenseCategories ?? prev.settings.expenseCategories,
-          accounts: preview.settings?.accounts ?? prev.settings.accounts,
+          accounts: preview.settings?.accounts ??
+            [...new Set([...prev.settings.accounts,...Object.keys(preview.settings?.openingBalances??{})])],
           plan: preview.settings?.plan,
           openingBalances: preview.settings?.openingBalances ?? prev.settings.openingBalances,
           lastBackupAt: null,
@@ -366,8 +368,7 @@ function Ledger({session}: {session: Session}) {
         return;
       }
       {
-        const existingTxIds = new Set(prev.transactions.map((t) => t.id));
-        const newTxs = preview.transactions.filter((t) => !existingTxIds.has(t.id));
+        const newTxs = preview.transactions.filter((t) => !existing.has(t.id));
 
         const existingLoanIds = new Set(prev.loans.map((l) => l.id));
         const newLoans = preview.loans.filter((l) => !existingLoanIds.has(l.id));
@@ -375,6 +376,10 @@ function Ledger({session}: {session: Session}) {
         const existingCommIds = new Set(prev.commitments.map((c) => c.id));
         const newComms = preview.commitments.filter((c) => !existingCommIds.has(c.id));
 
+        if(!newTxs.length && !newLoans.length && !newComms.length){
+          showToast('Nothing new to merge. Your ledger is unchanged.','neutral');
+          return;
+        }
         if(!checkedRestore({
           ...prev,
           transactions: [...newTxs, ...prev.transactions],
@@ -388,16 +393,20 @@ function Ledger({session}: {session: Session}) {
     navigate('transactions');
   };
 
-  const handleClearAllData = () => {
+  const handleClearAllData = async () => {
+    const cleared=await erase({...ledger, transactions:[], loans:[], commitments:[],
+      settings:{...ledger.settings,plan:undefined,openingBalances:{},lastBackupAt:null}});
+    if(!cleared) return window.alert('Reset did not complete. Your saved ledger was not cleared. Check for pending changes or storage errors.');
     setUndo(undefined);
     centre.reset();
-    erase({...ledger, transactions:[], loans:[], commitments:[],
-      settings:{...ledger.settings,plan:undefined,openingBalances:{},lastBackupAt:null}});
     showToast('Ledger reset', 'neutral');
   };
 
   return (
-    <div className="min-h-screen flex flex-col overflow-x-hidden bg-[var(--color-paper)] text-[var(--color-madder)]">
+    <div inert={resetting} className="min-h-screen flex flex-col overflow-x-hidden bg-[var(--color-paper)] text-[var(--color-madder)]">
+      {needsCleanup && <div role="alert" className="bg-red-900 p-3 text-center text-sm text-white">
+        Ledger reset saved. Some previous browser data may remain. Check storage access and reload to retry cleanup.
+      </div>}
       {saveFailed && (
         <div role="alert" className="sticky top-0 z-[100] bg-red-900 p-3 text-center text-sm text-white">
           {status === 'conflict' ? 'Another tab saved newer data. Export your changes, then reload.' : 'Changes are unsaved.'} Export a JSON backup before closing Finora.
@@ -447,6 +456,7 @@ function Ledger({session}: {session: Session}) {
 
         {activeView === 'transactions' && (
           <TransactionsView
+            loans={ledger.loans} commitments={ledger.commitments}
             day={ledgerDay} setDay={setLedgerDay}
             openingBalances={ledger.settings.openingBalances}
             onDraft={openDraft}

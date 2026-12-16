@@ -21,9 +21,10 @@ import {
   getCurrentYearMonth,
   Transaction,
   TransactionType,
+  type LedgerState,
 } from '../types/finance';
 
-interface TransactionsViewProps {
+interface TransactionsViewProps extends Pick<LedgerState,'loans'|'commitments'> {
   transactions: Transaction[];
   day:string;
   setDay:(date:string)=>void;
@@ -41,11 +42,13 @@ function shiftMonth(yearMonth: string, delta: number): string {
 }
 
 export function TransactionsView({
-  transactions,
+  transactions,loans,commitments,
   onOpenAddModal, openingBalances, onDraft, day, setDay,
   onEditTransaction,
   onDeleteTransaction,
 }: TransactionsViewProps) {
+  const loanIds=useMemo(()=>new Set(loans.map(item=>item.id)),[loans]);
+  const scheduleIds=useMemo(()=>new Set(commitments.map(item=>item.id)),[commitments]);
   const [selectedMonth, setSelectedMonth] = useState<string>(getCurrentYearMonth());
   const [calendar,setCalendar] = useState(false);
   const touch = useRef<{x:number,y:number,id:string} | null>(null);
@@ -458,7 +461,7 @@ export function TransactionsView({
         </div>
       ) : (
         <div className="space-y-4">
-          <p className="text-xs text-ink-muted sm:hidden">Swipe right to edit or left to confirm deletion. Correct linked payments in Insights.</p>
+          <p className="text-xs text-ink-muted sm:hidden">Swipe right to edit or left to confirm deletion. Correct active loan and recurring payments in Insights.</p>
           {pages>1 && <div ref={firstPage} tabIndex={-1}>
             <p className="text-xs text-ink-muted">Day totals include matching entries on every page.</p>
             {controls}
@@ -492,6 +495,8 @@ export function TransactionsView({
                 {dayGroup.items.map((tx) => {
                   const isIncome = tx.type === 'income';
                   const isTransfer = tx.type === 'transfer';
+                  const managed=!!((tx.loanId && loanIds.has(tx.loanId)) ||
+                    (tx.commitmentId && scheduleIds.has(tx.commitmentId)));
                   const isConfirming = confirmDeleteId === tx.id;
 
                   return (
@@ -511,7 +516,7 @@ export function TransactionsView({
                         const dx=point.clientX-start.x;
                         if (Math.abs(dx)<70 || Math.abs(dx)<2*Math.abs(point.clientY-start.y)) return;
                         if (dx<0) setConfirmDeleteId(tx.id);
-                        else if (!tx.loanId && !tx.commitmentId) onEditTransaction(tx);
+                        else if (!managed) onEditTransaction(tx);
                       }}
                       className="touch-pan-y px-3 sm:px-5 py-3.5 flex items-center justify-between gap-2 hover:bg-[var(--color-paper)]/40 transition-colors"
                     >
@@ -595,8 +600,8 @@ export function TransactionsView({
                               className="min-h-11 min-w-11 grid place-items-center text-ink-muted"><Copy size={16}/></button>}
                             <button
                               type="button"
-                              disabled={!!(tx.loanId || tx.commitmentId)}
-                              title={tx.loanId || tx.commitmentId ? "Correct linked payments in Insights" : undefined}
+                              disabled={managed}
+                              title={managed ? "Correct linked payments in Insights" : undefined}
                               onClick={() => onEditTransaction(tx)}
                               aria-label={`Edit ${tx.title}`}
                               className="disabled:hidden min-h-11 min-w-11 flex items-center justify-center text-[var(--color-madder-muted)] hover:text-[var(--color-madder)] rounded-md"

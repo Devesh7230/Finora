@@ -54,20 +54,37 @@ export function scheduler(path,send) {
     try {
       for(const row of db.prepare('SELECT owner FROM devices WHERE expiry<=?').all(now)) remove(row.owner);
       db.prepare('DELETE FROM jobs WHERE at<=?').run(now-ttl);
-      const rows=db.prepare(`SELECT owner,max(at) AS at FROM jobs WHERE at<=? GROUP BY owner LIMIT 100`).all(now);
-      await Promise.all(rows.map(async({owner,at})=>{
-        const device=db.prepare('SELECT subscription FROM devices WHERE owner=?').get(owner);
-        if(!device) return;
-        try {
-          await send(JSON.parse(device.subscription),at,Math.ceil((at+ttl-now)/1000));
-          db.prepare('UPDATE devices SET sent=max(sent,?) WHERE owner=?').run(at,owner);
-          db.prepare('DELETE FROM jobs WHERE owner=? AND at<=?').run(owner,at);
-        } catch(err) {
-          if([404,410].includes(err.statusCode)){
-            if(db.prepare('SELECT subscription FROM devices WHERE owner=?').get(owner)?.subscription===device.subscription) remove(owner);
-          } else console.warn('Push postponed',err.statusCode??'network');
+      // Snapshot at most one job per device. A failed endpoint may retry next
+      // tick, but must never monopolize this pass or block later devices.
+      const started=performance.now();
+      const rows=db.prepare(`SELECT owner,max(at) AS at FROM jobs WHERE at<=?
+        GROUP BY owner ORDER BY at ASC`).all(now);
+      const pending=db.prepare(`SELECT subscription FROM devices JOIN jobs USING(owner)
+        WHERE owner=? AND at=? AND expiry>?`);
+      const sent=db.prepare('UPDATE devices SET sent=max(sent,?) WHERE owner=? AND subscription=?');
+      const discard=db.prepare('DELETE FROM jobs WHERE owner=? AND at<=?');
+      let index=0;
+      async function worker(){
+        while(index<rows.length) {
+          const {owner,at}=rows[index++];
+          const current=now+Math.floor(performance.now()-started);
+          const remaining=at+ttl-current;
+          if(remaining<=0) continue;
+          // Recheck after waiting for a slot. Users can opt out or pay a bill meanwhile.
+          const device=pending.get(owner,at,current);
+          if(!device) continue;
+          try {
+            await send(JSON.parse(device.subscription),at,Math.ceil(remaining/1000));
+          } catch(err) {
+            if([404,410].includes(err?.statusCode)){
+              if(pending.get(owner,at,current)?.subscription===device.subscription) remove(owner);
+            } else console.warn('Push postponed',err?.statusCode??'network');
+            continue;
+          }
+          if(sent.run(at,owner,device.subscription).changes) discard.run(owner,at);
         }
-      }));
+      }
+      await Promise.all(Array.from({length:Math.min(rows.length,100)},worker));
     } finally {running=false;}
   }
   return {sync,tick,close:()=>db.close()};

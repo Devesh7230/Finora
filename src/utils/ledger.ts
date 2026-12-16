@@ -20,6 +20,16 @@ export function convertMoney<T extends Pick<LedgerState, 'transactions'|'loans'|
 }
 
 
+export function removeCommitment(state:LedgerState,id:string):LedgerState {
+  const item=state.commitments.find(c=>c.id===id);
+  if(!item) return state;
+  // Backfill payments saved before subscriptionPayment was available.
+  const transactions=item.kind==='subscription'
+    ? state.transactions.map(t=>t.commitmentId===id?{...t,subscriptionPayment:true}:t)
+    : state.transactions;
+  return {...state,transactions,commitments:state.commitments.filter(c=>c.id!==id)};
+}
+
 export function removeEntry(state: LedgerState, id: string): LedgerState {
   const tx = state.transactions.find(t => t.id === id);
   if (!tx) return state;
@@ -59,6 +69,7 @@ export function balances(settings: LedgerSettings, transactions: Transaction[]) 
     return map.get(name)!;
   }
   settings.accounts.forEach(row);
+  Object.keys(settings.openingBalances).forEach(row);
   for (const tx of transactions) {
     const from = row(tx.account);
     if (tx.type === 'transfer') {

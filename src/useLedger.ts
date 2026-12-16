@@ -1,18 +1,19 @@
-import {clearLog,logBackup,type BackupKind} from './utils/backup';
+import {logBackup,type BackupKind} from './utils/backup';
 import { useEffect, useRef, useState } from 'react';
-import { commit, Conflict, openDatabase, snapshots, type Snapshot } from './utils/database';
+import { commit, Conflict, finishReset, openDatabase, snapshots, type Snapshot } from './utils/database';
 import type {LedgerState} from './types/finance';
 
 export type Session = Awaited<ReturnType<typeof openDatabase>>;
 
-export function useLedger({ db, current }: Session) {
+export function useLedger({ db, current, cleanupPending }: Session) {
   const [ledger, setLedger] = useState(current.state);
   const [history, setHistory] = useState<Snapshot[]>([]);
   const [status, setStatus] = useState<'saved'|'pending'|'failed'|'conflict'>('saved');
   const [attempt, retry] = useState(0);
   const revision = useRef(current.revision);
   const stored = useRef(current.state);
-  const clearing = useRef<LedgerState | null>(null);
+  const [resetting,setResetting]=useState(false);
+  const [needsCleanup,setNeedsCleanup]=useState(cleanupPending);
   const restores=useRef(new WeakMap<LedgerState,{action:'Merged'|'Restored'|'Snapshot restored';kind:BackupKind}>());
   function restore(next:LedgerState,action:'Merged'|'Restored'|'Snapshot restored',kind:BackupKind){
     restores.current.set(next,{action,kind});
@@ -22,17 +23,13 @@ export function useLedger({ db, current }: Session) {
   useEffect(() => {
     let active = true;
     const pending = ledger !== stored.current;
-    const reset = clearing.current;
     if (pending) setStatus('pending');
     queue.current = queue.current.then(async () => {
       try {
         if (ledger !== stored.current) {
           const check=restores.current.get(ledger);
-          const clear=!!reset && reset===clearing.current;
-          revision.current = await commit(db, revision.current, ledger, clear, !!check);
+          revision.current = await commit(db, revision.current, ledger, false, !!check);
           if(check) logBackup(check.action,check.kind);
-          if(clear) clearLog();
-          if (reset === clearing.current) clearing.current = null;
           stored.current = ledger;
         }
         if (active) setStatus('saved');
@@ -44,9 +41,21 @@ export function useLedger({ db, current }: Session) {
     });
     return () => { active = false; };
   }, [ledger, db, attempt]);
-  function erase(next: LedgerState) {
-    clearing.current = next;
-    setLedger(next);
+  async function erase(next:LedgerState) {
+    if(status!=='saved' || ledger!==stored.current || resetting) return false;
+    setResetting(true);
+    try {
+      await queue.current;
+      revision.current=await commit(db,revision.current,next,true,true);
+      stored.current=next;
+      setHistory([]);
+      setLedger(next);
+      setNeedsCleanup(!await finishReset(db));
+      return true;
+    } catch(error) {
+      if(error instanceof Conflict) setStatus('conflict');
+      return false;
+    } finally {setResetting(false);}
   }
-  return {restore, revision, ledger, setLedger, status, history, erase, retry: () => retry(n => n+1)};
+  return {resetting, needsCleanup, restore, revision, ledger, setLedger, status, history, erase, retry: () => retry(n => n+1)};
 }

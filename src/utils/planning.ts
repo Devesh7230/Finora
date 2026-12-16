@@ -26,11 +26,11 @@ export function readPlan(plan:Plan,accounts:string[]):Plan {
   return convertPlan(plan,paise);
 }
 
-export function monthlyReport(rows:Transaction[],month:string) {
+export function monthlyReport(rows:Transaction[],month:string,through?:string) {
   let income=0, expense=0, principal=0;
   const categories=new Map<string,number>();
   for(const t of rows) {
-    if(!t.date.startsWith(month+'-') || t.type==='transfer') continue;
+    if(!t.date.startsWith(month+'-') || (through && t.date>through) || t.type==='transfer') continue;
     if(t.loanId) principal+=t.type==='income'?t.amount:-t.amount;
     else if(t.type==='income') income+=t.amount;
     else {
@@ -41,8 +41,8 @@ export function monthlyReport(rows:Transaction[],month:string) {
   return {income,expense,principal,net:income-expense,categories};
 }
 
-export function spendingLimits(plan:Plan,rows:Transaction[],month:string) {
-  const report=monthlyReport(rows,month);
+export function spendingLimits(plan:Plan,rows:Transaction[],month:string,today:string) {
+  const report=monthlyReport(rows,month,today);
   return plan.budgets.filter(b=>b.month===month).map(b=>({
     ...b, spent:b.category ? report.categories.get(b.category)??0 : report.expense
   }));

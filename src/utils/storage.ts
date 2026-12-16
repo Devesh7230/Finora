@@ -293,6 +293,54 @@ export function buildCsvExport(transactions: Transaction[]): string {
   return [headers.join(','), ...rows].join('\n');
 }
 
+// Match ID-less exports in paise, ignoring timestamps generated during import.
+// Consume one existing row per match so identical purchases retain their count.
+function legacyKey(t:Transaction,amount:number) {
+  return JSON.stringify([t.type,amount,t.date,t.time,t.utcOffsetMinutes,t.title,t.category,
+    t.account,t.toAccount,t.loanId,t.commitmentId,t.dueMonth,t.paymentMethod,
+    t.notes||'',t.tags??[],!!t.favourite]);
+}
+
+// Compact, deterministic identifier for matching imports only (not an integrity check).
+// The ordinal keeps multiple copies of the same purchase distinct.
+function legacyPrefix(key:string) {
+  let hash=14695981039346656037n;
+  for(let i=0;i<key.length;i++){
+    hash=BigInt.asUintN(64,(hash^BigInt(key.charCodeAt(i)))*1099511628211n);
+  }
+  return 'legacy-'+hash.toString(16)+'-';
+}
+
+function assignLegacyIds(rows:Transaction[],existing:Transaction[]) {
+  if(rows.every(t=>t.id)) return;
+  const reserved=new Set(rows.filter(t=>t.id).map(t=>t.id));
+  const matches=new Map<string,string[]>();
+  const priorIds=new Set(existing.map(t=>t.id));
+  const next=new Map<string,number>();
+  for(const t of existing) {
+    if(reserved.has(t.id) || /^legacy-[0-9a-f]+-\d+$/.test(t.id)) continue;
+    const key=legacyKey(t,t.amount);
+    const ids=matches.get(key)??[];
+    ids.push(t.id);
+    matches.set(key,ids);
+  }
+  for(const t of rows) {
+    if(t.id) continue;
+    const key=legacyKey(t,paise(t.amount));
+    const prefix=legacyPrefix(key);
+    let ordinal=next.get(prefix)??0;
+    while(reserved.has(prefix+ordinal)) ordinal++;
+    const stable=prefix+ordinal;
+    next.set(prefix,ordinal+1);
+    // Stable IDs survive edits. Fall back to one-to-one content matching
+    // for previously imported rows that only have random IDs.
+    const candidates=matches.get(key);
+    while(candidates?.length && reserved.has(candidates[candidates.length-1])) candidates.pop();
+    t.id=priorIds.has(stable)?stable:candidates?.pop()??stable;
+    reserved.add(t.id);
+  }
+}
+
 function parseRupees(
   rawText: string,
   fileName: string,
@@ -354,11 +402,16 @@ function parseRupees(
     if (e.dueMonth!==undefined && (!validMonth(e.dueMonth)||!e.commitmentId)) {
       return {ok:false,error:'Invalid payment period.'};
     }
+    if(e.subscriptionPayment!==undefined && (typeof e.subscriptionPayment!=='boolean' ||
+      (e.subscriptionPayment && (!e.commitmentId || type!=='expense')))){
+      return {ok:false,error:'Invalid subscription payment.'};
+    }
     normalizedTx.push({
+      subscriptionPayment:e.subscriptionPayment===true || undefined,
       dueMonth:e.dueMonth as string|undefined,
       time:e.time as string | undefined,
       utcOffsetMinutes:e.utcOffsetMinutes as number | undefined,
-      id: typeof e.id === 'string' && e.id.trim() ? e.id.trim() : generateId('tx'),
+      id: typeof e.id === 'string' ? e.id.trim() : '',
       type,
       amount,
       paymentMethod: typeof e.paymentMethod === 'string' ? e.paymentMethod.trim() || undefined : undefined,
@@ -385,6 +438,7 @@ function parseRupees(
     });
   }
 
+  assignLegacyIds(normalizedTx,existingTransactions);
   if (normalizedTx.length !== rawTxList.length || !normalizedTx.every(isValidTransaction)) {
     return {
       ok: false,
@@ -437,6 +491,10 @@ function parseRupees(
     if (typeof balances !== 'object' || Array.isArray(balances) ||
         Object.values(balances).some(v => typeof v !== 'number' || !Number.isFinite(v))) {
       return {ok:false, error:'Invalid opening balances.'};
+    }
+    const names=Array.isArray(s.accounts)?s.accounts.map(name=>name.trim()):undefined;
+    if(Object.keys(balances).some(name=>!name.trim() || name!==name.trim() || (names && !names.includes(name)))) {
+      return {ok:false,error:'Each opening balance must belong to a listed account. Check the backup account names.'};
     }
     let plan;
     try {
@@ -499,7 +557,7 @@ export function parseBackupFile(...args: Parameters<typeof parseRupees>): Return
     }
     for(const c of preview.commitments) {
       if(preview.transactions.some(t=>t.commitmentId===c.id &&
-        (t.type!==(c.kind==='salary'?'income':'expense') || (c.firstDueMonth && period(t)<c.firstDueMonth)))) {
+        ((t.subscriptionPayment && c.kind!=='subscription') || t.type!==(c.kind==='salary'?'income':'expense') || (c.firstDueMonth && period(t)<c.firstDueMonth)))) {
         return {ok:false,error:'Recurring payment conflicts with its schedule.'};
       }
       if((c.openingPaid!==undefined && !c.startMonth) || (c.startMonth!==undefined && !schedule(c,preview.transactions)))

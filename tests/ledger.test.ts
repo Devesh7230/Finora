@@ -8,7 +8,7 @@ import {clockLabel, newestFirst, resolveStamp, offsetLabel} from '../src/utils/t
 import {seal,unseal,makePin,matchesPin} from '../src/utils/protection.ts';
 import {forecast, monthlyReport, spendingLimits} from '../src/utils/planning.ts';
 import {dailyBalances, keypad, parseTags, popularCategories} from '../src/utils/entries.ts';
-import {paise, balances, removeEntry, canLog, renameAccount} from '../src/utils/ledger.ts';
+import {paise, balances, removeCommitment, removeEntry, canLog, renameAccount} from '../src/utils/ledger.ts';
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCsvExport, buildJsonBackup, createInitialState, loadLedgerState, parseBackupFile } from '../src/utils/storage.ts';
@@ -131,7 +131,7 @@ test('card transfers and principal are excluded from spending, not double counte
     {...base,id:'3',amount:100,type:'expense',account:'Cash',loanId:'loan'}
   ];
   state.loans=[{id:'loan',totalAmount:600,settledAmount:100,person:'Sam',expectedDate:'2026-02-28',createdAt:'now',direction:'taken'}];
-  assert.equal(spendingLimits(plan,state.transactions,'2026-02')[0].spent,900);
+  assert.equal(spendingLimits(plan,state.transactions,'2026-02','2026-02-28')[0].spent,900);
   assert.equal(monthlyReport(state.transactions,'2026-02').principal,-100);
   const result=forecast(state,'2026-02-01');
   assert.equal(result.balance,11000);
@@ -485,4 +485,111 @@ test('CSV protects text formulas and preserves negative numeric expenses',()=>{
   assert.ok(text.includes("'  @example"));
   assert.ok(text.includes('"A\rB"'));
   assert.ok(text.includes(',-12.34,'));
+});
+
+test('repeated legacy imports match ID-less rows one-to-one without merging different purchases',()=>{
+  const row={date:'2026-03-03',amount:12.34,type:'expense',title:'Lunch',account:'Cash',category:'Food'};
+  const first=parse({transactions:[row,row]});
+  assert.ok(first.ok);
+  const existing=first.preview.transactions;
+  assert.equal(existing.length,2);
+  assert.notEqual(existing[0].id,existing[1].id);
+  const repeat=parseBackupFile(JSON.stringify({transactions:[row,row]}),'renamed.json',existing);
+  assert.ok(repeat.ok);
+  assert.equal(repeat.preview.duplicateCount,2);
+  assert.equal(repeat.preview.newCount,0);
+  const mixed=parseBackupFile(JSON.stringify({transactions:[row,{...row,id:existing[1].id},
+    row,{...row,amount:12.35},{...row,notes:'separate'},{...row,id:'independent'}]}),'mixed.json',existing);
+  assert.ok(mixed.ok);
+  assert.equal(mixed.preview.duplicateCount,2);
+  assert.equal(mixed.preview.newCount,4);
+  assert.equal(mixed.preview.transactions[0].id,existing[0].id);
+});
+
+test('budget totals and notifications wait for dated expenses but the forecast reserves them',()=>{
+  const state=createInitialState();
+  const plan={budgets:['','Food'].map(category=>({month:'2026-03',category,limit:10000})),cards:[],goals:[]};
+  state.settings.plan=plan;
+  state.transactions=[purchase('2026-03-01',1000),purchase('2026-03-31',9000)];
+  const alerts=(day:string)=>notifications(state,{prefs:defaults,marks:{}},new Date(day+'T12:00'))
+    .filter(n=>n.active && n.kind==='budget');
+  assert.deepEqual(spendingLimits(plan,state.transactions,'2026-03','2026-03-30').map(b=>b.spent),[1000,1000]);
+  assert.equal(monthlyReport(state.transactions,'2026-03','2026-03-30').expense,1000);
+  assert.equal(alerts('2026-03-30').length,0);
+  assert.equal(financialHealth(state,'2026-03-30').remaining,0);
+  assert.equal(alerts('2026-03-31').length,2);
+  assert.deepEqual(spendingLimits(plan,state.transactions,'2026-03','2026-04-01').map(b=>b.spent),[10000,10000]);
+});
+
+test('subscription totals survive schedule removal, backup and restore without reclassifying bills',()=>{
+  const state=createInitialState();
+  const item={kind:'subscription' as const,id:'sub',title:'Music',account:'Cash',amount:5999,
+    category:'Entertainment',dayOfMonth:10,createdAt:'now',firstDueMonth:'2026-02'};
+  state.commitments=[item,{...item,kind:'bill',id:'bill'}];
+  state.transactions=[{...purchase('2026-02-10',5999),commitmentId:'sub',dueMonth:'2026-02'},
+    {...purchase('2026-02-11',5999),commitmentId:'bill'}];
+  const paid=recordPayment(state,{due:{kind:'commitment',item,month:'2026-03'}},
+    {account:'Cash',amount:5999,date:'2026-03-11'},'march','now');
+  assert.equal(paid.transactions[0].subscriptionPayment,true);
+  const removed=removeCommitment(removeCommitment(paid,'sub'),'bill');
+  const trend=(s:typeof state)=>spendingPatterns(s,'2026-03','2026-03-15').trend.map(p=>p.paid);
+  assert.deepEqual(trend(removed),[0,0,5999,5999]);
+  assert.equal(state.transactions[0].subscriptionPayment,undefined);
+  const restored=parse(buildJsonBackup(removed));
+  assert.ok(restored.ok);
+  assert.deepEqual(trend({...removed,transactions:restored.preview.transactions}),trend(removed));
+  assert.deepEqual(forecast(removed,'2026-03-15').events,[]);
+});
+
+test('opening balances cannot reference missing accounts in a full backup',()=>{
+  const state=createInitialState();
+  state.settings.accounts=['Cash'];
+  state.settings.openingBalances={Cash:1000,Missing:2500};
+  const result=parse(buildJsonBackup(state));
+  assert.ok(!result.ok && result.error.includes('opening balance'));
+  assert.equal(balances(state.settings,[]).reduce((sum,a)=>sum+a.balance,0),3500);
+  assert.equal(dailyBalances([],state.settings.openingBalances,'2026-03').get('2026-03-01')?.closing,3500);
+  assert.ok(parse({transactions:[],settings:{openingBalances:{Savings:25}}}).ok);
+  state.settings.accounts.push('Missing');
+  assert.ok(parse(buildJsonBackup(state)).ok);
+});
+
+test('edited legacy transactions retain their original identities across repeat imports and backups',()=>{
+  const row={date:'2026-03-01',type:'expense',amount:12.34,title:'Tea'};
+  const raw=JSON.stringify({transactions:[row,row,{...row,title:'Lunch'}]});
+  const initial=parseBackupFile(raw,'old.json',[]);
+  assert.ok(initial.ok);
+  const state=createInitialState();
+  state.transactions=initial.preview.transactions.map((t,i)=>({...t,title:'Changed '+i,amount:777}));
+  const restored=parse(buildJsonBackup(state));
+  assert.ok(restored.ok);
+  const repeat=parseBackupFile(raw,'new-name.json',restored.preview.transactions);
+  assert.ok(repeat.ok);
+  assert.equal(repeat.preview.newCount,0);
+  assert.deepEqual(repeat.preview.transactions.map(t=>t.id),state.transactions.map(t=>t.id));
+  const fresh=JSON.stringify({transactions:[{...row,title:'Changed 0',amount:7.77}]});
+  const unrelated=parseBackupFile(fresh,'other.json',restored.preview.transactions);
+  assert.ok(unrelated.ok);
+  assert.equal(unrelated.preview.newCount,1);
+});
+
+test('a midnight snooze wakes once, respects quiet hours and does not cancel later slots',()=>{
+  const state=createInitialState();
+  const until=Date.parse('2027-01-01T00:15');
+  const memory:Memory={prefs:{...defaults,slots:[{enabled:true,time:'09:00'},{enabled:true,time:'23:45'}]},
+    marks:{'entry:2026-12-31':{action:'Snoozed',through:'2026-12-31T23:45',until,at:until-1800000}}};
+  const entry=(time:string)=>notifications(state,memory,new Date('2027-01-01T'+time)).find(n=>n.kind==='entry');
+  assert.equal(entry('00:05')?.snoozed,until);
+  assert.equal(entry('00:15')?.active,true);
+  assert.equal(entry('00:15')?.stage,'2027-01-01T00:15');
+  assert.equal(pushTimes(state,memory,new Date('2026-12-31T23:50')).filter(t=>t===until).length,1);
+  assert.equal(pushTimes(state,memory,new Date('2027-01-01T00:05'))[0],until);
+  memory.prefs.quiet=true;
+  assert.equal(entry('00:15')?.active,false);
+  assert.equal(entry('07:01')?.active,true);
+  memory.prefs.quiet=false;
+  memory.marks['entry:2027-01-01']={action:'Dismissed',through:'2027-01-01T00:15',at:until};
+  assert.ok(!entry('00:16')?.active);
+  assert.equal(entry('09:00')?.active,true);
+  assert.equal(pushTimes(state,memory,new Date('2027-01-01T00:05'))[0],Date.parse('2027-01-01T09:00'));
 });
